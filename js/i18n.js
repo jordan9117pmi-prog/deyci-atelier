@@ -121,4 +121,5 @@ export const ES = {
   'Edit on the body': 'Editar sobre el cuerpo', 'Default': 'Por defecto', "Load Deyci's measurements": 'Cargar las medidas de Deyci', "Deyci's measurements loaded. Press Save to keep them.": 'Medidas de Deyci cargadas. Pulsa Guardar para conservarlas.',
   'Two ways to change a number: type it or use the arrows, or press Edit on the body (hologram) and drag a red ribbon. Sideways = wider or narrower; up and down = longer or shorter.': 'Dos formas de cambiar un número: escríbelo o usa las flechas, o pulsa Editar sobre el cuerpo (holograma) y arrastra un lazo rojo. De lado = más ancho o más angosto; arriba y abajo = más largo o más corto.',
   'Layers': 'Capas', 'Show or hide what is under the design.': 'Muestra u oculta lo que va debajo del diseño.', 'Bra': 'Brasier', 'Briefs': 'Panty',
+  'Avatar': 'Avatar', 'A shift dress has no waist seam, so it hangs straight from the bust. Choose Natural waist or Empire to give it a skirt shape.': 'Un vestido recto (sin costura en la cintura) cae derecho desde el busto. Elige Cintura natural o Imperio para darle forma de falda.',
 };

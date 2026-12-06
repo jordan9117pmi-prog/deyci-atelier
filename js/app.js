@@ -68,7 +68,7 @@ function mountStage(container, label) {
   requestAnimationFrame(() => { s.resize(); s.view('full'); });
   return s;
 }
-function parkStage() { if (stage) { if (stage.measure) { stage.measure.detach(); stage.measure = null; } if (stage.holo) stage.setHolo(false); } if (stage && stage.el.parentNode) { stage.spin(false); $('#stageHome').appendChild(stage.el); } }
+function parkStage() { if (stage) { if (stage.hideBody) { stage.hideBody = false; stage.setLayers(stage.layers); } if (stage.measure) { stage.measure.detach(); stage.measure = null; } if (stage.holo) stage.setHolo(false); } if (stage && stage.el.parentNode) { stage.spin(false); $('#stageHome').appendChild(stage.el); } }
 
 async function fabricUrl(spec) {
   if (!spec.fabricId) return null;
@@ -120,7 +120,7 @@ routes.designs = async () => {
   refreshThumbs(shown, p);
 };
 // Pictures made with an older avatar are redrawn on the mannequin in underwear, one at a time
-const THUMB_V = 2;
+const THUMB_V = 3;
 async function refreshThumbs(list, p) {
   const old = list.filter(d => d.tv !== THUMB_V); if (!old.length) return;
   const s = getStage(), here = location.hash;
@@ -228,10 +228,10 @@ routes.design = async (id) => {
       redraw(); after && after(k);
     }));
   }
-  const lay = () => ({ bra: true, panty: true, ...(d.layers || {}) });
+  const lay = () => ({ bra: d.type !== 'dress', panty: false, ...(d.layers || {}) });
   function sideEdit(el) {
     el.innerHTML = `<div class="ctrl"><div class="lab">${t('Garment')}</div>${seg('type', ['skirt', 'dress'], d.type)}</div>
-      <div class="ctrl"><div class="lab">${t('Skirt shape')}</div>${seg('skirtStyle', SKIRT_STYLES, d.skirtStyle)}</div>
+      <div class="ctrl"><div class="lab">${t('Skirt shape')}</div>${d.type === 'dress' && d.waistline === 'none' ? `<div class="small muted">${t('A shift dress has no waist seam, so it hangs straight from the bust. Choose Natural waist or Empire to give it a skirt shape.')}</div>` : seg('skirtStyle', SKIRT_STYLES, d.skirtStyle)}</div>
       <div class="ctrl"><div class="lab">${t('Length')}</div>${seg('lengthPreset', LENGTHS, null)}</div>
       <div class="ctrl"><div class="lab">${t('Closure')}</div>${seg('closure', ['zip', 'elastic', 'buttons', 'shirring'], d.closure)}</div>
       ${d.type === 'dress' ? `
@@ -240,9 +240,10 @@ routes.design = async (id) => {
       <div class="ctrl"><div class="lab">${t('Sleeves')}</div>${seg('sleeves', ['straps', 'sleeveless', 'cap', 'short'], d.sleeves)}</div>` : ''}
       <div class="ctrl"><div class="lab">${t('Fabric')}</div>${fabPicker()}<div class="row" style="margin-top:8px"><span class="small muted">${t('Plain colour')}</span><input type="color" id="col" value="${d.color}"></div></div>
       <div class="ctrl"><div class="lab">${t('Layers')}</div><div class="small muted" style="margin-bottom:6px">${t('Show or hide what is under the design.')}</div>
-        <div class="seg"><button class="on" disabled>✓ ${lab(d.type)}</button>${['bra', 'panty'].map(k => `<button data-layer="${k}" class="${lay()[k] ? 'on' : ''}">${lay()[k] ? '◉' : '○'} ${t({ bra: 'Bra', panty: 'Briefs' }[k])}</button>`).join('')}</div></div>`;
+        <div class="seg"><button class="on" disabled>✓ ${lab(d.type)}</button><button id="hideAv" class="${s.hideBody ? '' : 'on'}">${s.hideBody ? '○' : '◉'} ${t('Avatar')}</button>${['bra', 'panty'].map(k => `<button data-layer="${k}" class="${lay()[k] ? 'on' : ''}">${lay()[k] ? '◉' : '○'} ${t({ bra: 'Bra', panty: 'Briefs' }[k])}</button>`).join('')}</div></div>`;
+    $('#hideAv', el).onclick = () => { s.hideBody = !s.hideBody; s.setLayers(s.layers); sideEdit(el); };
     $$('[data-layer]', el).forEach(b => b.onclick = () => { const k = b.dataset.layer; d.layers = { ...lay(), [k]: !lay()[k] }; s.setLayers(d.layers); sideEdit(el); redraw(); });
-    bindSegs(el, (k) => { if (k === 'type') { if (isDefaultName(d.name)) { d.name = t(d.type === 'dress' ? 'New dress' : 'New skirt'); $('#dname').textContent = d.name; } sideEdit(el); } });
+    bindSegs(el, (k) => { if (k === 'waistline') sideEdit(el); if (k === 'type') { if (isDefaultName(d.name)) { d.name = t(d.type === 'dress' ? 'New dress' : 'New skirt'); $('#dname').textContent = d.name; } sideEdit(el); } });
     bindFab(el);
     $('#col', el).oninput = e => { d.color = e.target.value; d.fabricId = null; redraw(); };
   }
@@ -333,7 +334,9 @@ const isDefaultName = n => /^(New (skirt|dress)|Nueva falda|Nuevo vestido)$/.tes
 const strip = d => { const { thumb, realistic, madePhoto, ...r } = d; return r; };
 
 async function thumb(s) {
+  const hid = s.body && !s.body.visible; if (hid) s.body.visible = true; // pictures always show her
   const png = s.snapshot(450, 600);
+  if (hid) s.body.visible = false;
   return compose(png, 450, 600, '#F4E9E0');
 }
 function compose(png, w, h, bg) {

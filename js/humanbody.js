@@ -19,7 +19,7 @@ export async function loadBase() {
   return base;
 }
 
-const smooth = t => t * t * (3 - 2 * t);
+const smooth = t => t * t * (3 - 2 * t), TAU = Math.PI * 2;
 function interp(knots, y) { // knots sorted by y: [y, ...values]; smooth between knots
   if (y <= knots[0][0]) return knots[0].slice(1);
   const last = knots[knots.length - 1]; if (y >= last[0]) return last.slice(1);
@@ -201,6 +201,86 @@ function underwear(P, bs, g, L, m) {
   return { bra: make(bra, 0.3, straps), panty: make(panty, 0.22) };
 }
 
+// The mannequin's real outline, row by row (1 cm), for garments that fit it:
+// at each height, the convex outline of the torso (or of both legs together) seen from above,
+// as a radius for each direction around its own centre. A garment is this outline plus ease.
+function buildSurface(P, bs, L) {
+  const K = 96, y0 = 1, y1 = Math.ceil(L.neck + 3), rows = [];
+  const TORSO_LEGS = k => k === 0 || k === 3 || k === 4;
+  for (let y = y0; y <= y1; y++) {
+    const h = hull(slice(P, bs.idx, bs.part, y + 0.01, TORSO_LEGS));
+    if (h.length < 3) { rows.push(rows[rows.length - 1] || { cz: 0, R: new Float32Array(K).fill(5), C: 31 }); continue; }
+    let zmin = 1e9, zmax = -1e9; for (const p of h) { zmin = Math.min(zmin, p[1]); zmax = Math.max(zmax, p[1]); }
+    const cz = (zmin + zmax) / 2, R = new Float32Array(K);
+    for (let k = 0; k < K; k++) { // ray from the centre to the outline
+      const t = k / K * TAU, dx = Math.sin(t), dz = Math.cos(t); let best = 0;
+      for (let i = 0; i < h.length; i++) {
+        const a = h[i], b = h[(i + 1) % h.length], ex = b[0] - a[0], ez = b[1] - a[1], den = dx * ez - dz * ex;
+        if (Math.abs(den) < 1e-9) continue;
+        const ax = a[0], az = a[1] - cz, s = (ax * ez - az * ex) / den, u = (ax * dz - az * dx) / den;
+        if (s > 0 && u >= -1e-6 && u <= 1 + 1e-6) best = Math.max(best, s);
+      }
+      R[k] = best || 1;
+    }
+    rows.push({ cz, R, C: perim(h) });
+  }
+  const row = y => { const f = THREE.MathUtils.clamp(y - y0, 0, rows.length - 1), i = Math.min(rows.length - 2, Math.floor(f)), w = f - i; return [rows[i], rows[i + 1], w]; };
+  const rAt = (Rr, t) => { const f = ((t / TAU) % 1 + 1) % 1 * K, i = Math.floor(f) % K, w = f - Math.floor(f); return Rr[i] * (1 - w) + Rr[(i + 1) % K] * w; };
+  const S = {
+    K, y0, rows,
+    cz(y) { const [a, b, w] = row(y); return a.cz + (b.cz - a.cz) * w; },
+    r(y, t) { const [a, b, w] = row(y); return rAt(a.R, t) * (1 - w) + rAt(b.R, t) * w; },
+    C(y) { const [a, b, w] = row(y); return a.C + (b.C - a.C) * w; },
+    // surface point at height y, direction t (0 = front, +x = her left), pushed out e cm along the outline's normal
+    point(y, t, e, v, R = S.r) {
+      const r = R(y, t), d = 0.04, r1 = R(y, t - d), r2 = R(y, t + d), cz = S.cz(y);
+      const px = r * Math.sin(t), pz = r * Math.cos(t), tx = r2 * Math.sin(t + d) - r1 * Math.sin(t - d), tz = r2 * Math.cos(t + d) - r1 * Math.cos(t - d);
+      let nx = tz, nz = -tx; const l = Math.hypot(nx, nz) || 1; nx /= l; nz /= l; if (nx * Math.sin(t) + nz * Math.cos(t) < 0) { nx = -nx; nz = -nz; }
+      return v.set(px + nx * e, y, cz + pz + nz * e);
+    },
+    // the outline a skirt hangs from: never narrower than anything above it, from the waist down
+    hang(topY) {
+      // walk down from topY, keeping the outline of everything above (absolute x, z), then measure it around the top's centre
+      const czT = S.cz(topY), out = new Map(); let acc = [];
+      for (let y = Math.floor(topY); y >= y0; y--) {
+        const rw = rows[Math.max(0, Math.min(rows.length - 1, y - y0))], pts = [];
+        for (let k = 0; k < K; k += 2) { const t = k / K * TAU; pts.push([rw.R[k] * Math.sin(t), rw.cz + rw.R[k] * Math.cos(t)]); }
+        acc = hull(acc.concat(pts));
+        const R = new Float32Array(K);
+        for (let k = 0; k < K; k++) {
+          const t = k / K * TAU, dx = Math.sin(t), dz = Math.cos(t); let best = 0;
+          for (let i = 0; i < acc.length; i++) { const p = acc[i], q = acc[(i + 1) % acc.length], ex = q[0] - p[0], ez = q[1] - p[1], den = dx * ez - dz * ex; if (Math.abs(den) < 1e-9) continue; const ax = p[0], az = p[1] - czT, sv = (ax * ez - az * ex) / den, u = (ax * dz - az * dx) / den; if (sv > 0 && u >= -1e-6 && u <= 1 + 1e-6) best = Math.max(best, sv); }
+          R[k] = best || 1;
+        }
+        out.set(y, { R, C: perim(acc) });
+      }
+      const get = y => out.get(THREE.MathUtils.clamp(Math.round(y), y0, Math.floor(topY))) || out.get(Math.floor(topY));
+      return { cz: czT, r: (y, t) => rAt(get(y).R, t), C: y => get(y).C };
+    }
+  };
+  // arms, for sleeves: axis from the shoulder down and the arm's radius along it
+  S.arm = {};
+  for (const [sgn, pk] of [[1, 1], [-1, 2]]) {
+    const band = (ya, yb) => { const c = [0, 0, 0]; let k = 0; for (let i = 0; i < bs.n; i++) if (bs.part[i] === pk && P[i * 3 + 1] > ya && P[i * 3 + 1] < yb) { c[0] += P[i * 3]; c[1] += P[i * 3 + 1]; c[2] += P[i * 3 + 2]; k++; } return k ? c.map(v => v / k) : null; };
+    const c1 = band(L.armpit - 3, L.armpit + 3), c2 = band(L.armpit - 22, L.armpit - 16);
+    if (!c1 || !c2) continue;
+    const u = [c2[0] - c1[0], c2[1] - c1[1], c2[2] - c1[2]], ul = Math.hypot(...u); u.forEach((v, k) => u[k] = v / ul);
+    const top = L.shoulder - 1, s0 = (c1[1] - top) / u[1], S0 = [c1[0] + u[0] * s0, top, c1[2] + u[2] * s0];
+    const e1 = [u[1], -u[0], 0], l1 = Math.hypot(...e1); e1.forEach((v, k) => e1[k] = v / l1);
+    const e2 = [u[1] * e1[2] - u[2] * e1[1], u[2] * e1[0] - u[0] * e1[2], u[0] * e1[1] - u[1] * e1[0]];
+    // the arm's cross-section at distance d down the axis: its centre and the radius of a circle with the same girth
+    const rad = d => {
+      const pts = [];
+      for (let i = 0; i < bs.n; i++) { if (bs.part[i] !== pk) continue; const q = [P[i * 3] - S0[0], P[i * 3 + 1] - S0[1], P[i * 3 + 2] - S0[2]], t = q[0] * u[0] + q[1] * u[1] + q[2] * u[2]; if (Math.abs(t - d) > 0.8) continue; pts.push([q[0] * e1[0] + q[1] * e1[1] + q[2] * e1[2], q[0] * e2[0] + q[1] * e2[1] + q[2] * e2[2]]); }
+      const h = hull(pts); if (h.length < 3) return { r: 4, c: [S0[0] + u[0] * d, S0[1] + u[1] * d, S0[2] + u[2] * d] };
+      const cx = h.reduce((a, p) => a + p[0], 0) / h.length, cy = h.reduce((a, p) => a + p[1], 0) / h.length;
+      return { r: perim(h) / TAU, c: [0, 1, 2].map(k => S0[k] + u[k] * d + e1[k] * cx + e2[k] * cy) };
+    };
+    S.arm[sgn] = { S0, u, rad };
+  }
+  return S;
+}
+
 // Returns { geometry, rings, top }. B = bodyModel(m): landmarks in cm.
 export function shapeBody(bs, B) {
   const { m, L } = B, H = m.height, n = bs.n, b = bs.L, P = new Float32Array(bs.pos.length);
@@ -273,5 +353,5 @@ export function shapeBody(bs, B) {
     ring('thigh', 'Thigh', thighY, LLEG, m.thigh),
     ring('calf', 'Calf', calfY, LLEG, m.calf)
   ];
-  return { geometry: g, rings, top: H, under, fit: { arm: armFit, cross: [ffr, fbk], neck: fn, apex: apx + dAp } };
+  return { geometry: g, rings, top: H, under, surface: buildSurface(P, bs, L), fit: { arm: armFit, cross: [ffr, fbk], neck: fn, apex: apx + dAp } };
 }

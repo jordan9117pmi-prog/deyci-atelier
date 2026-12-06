@@ -197,16 +197,31 @@ function skirtFabricC(spec, B, d, waistC) {
 const SPREAD = { pencil: 0, straight: 0, aline: 0.8, gathered: 1.1, half: 1.6, circle: 2.3 };
 const FOLDS = { pencil: 0, straight: 0, aline: 6, gathered: 26, half: 9, circle: 12 };
 
-function makeProfile(spec, B) {
+function makeProfile(spec, B, surf) {
   const { waistY, hemY } = garmentLevels(spec, B);
   const isDress = spec.type === 'dress';
   const shift = isDress && spec.waistline === 'none';
   const style = shift ? 'straight' : spec.skirtStyle;
   const sk = { ...spec, skirtStyle: style };
   const wr = bodyRingAt(B, waistY);
-  const waistC = ellipseC(wr.a, wr.b) + (spec.closure === 'elastic' || spec.closure === 'shirring' ? 1.5 : spec.waistEase) + (shift ? 10 : 0);
+  const ease = spec.closure === 'elastic' || spec.closure === 'shirring' ? 1.5 : spec.waistEase;
+  const waistC = (surf ? surf.C(waistY) : ellipseC(wr.a, wr.b)) + ease + (shift ? 10 : 0);
+  // a shift dress hangs from the bust; a skirt from its waist seam
+  const seamY = shift ? B.L.underbust : waistY;
+  const hang = surf ? surf.hang(seamY) : null;
   // returns ring params at y for the skirt part
   const skirtAt = y => {
+    if (hang) { // fitted to the mannequin: the outline it hangs from, scaled out to the fabric's width
+      const d = waistY - y, Cb = hang.C(y), bodyC = Cb + TAU * 0.6;
+      const Cf = shift ? bodyC + 4 : Math.max(skirtFabricC(sk, B, d, waistC), bodyC);
+      let Cv = Cf;
+      if (SPREAD[style] > 0 && style !== 'aline') Cv = Math.max(bodyC + 1, Math.min(Cf, waistC + Math.max(0, d) * SPREAD[style] * (style === 'gathered' ? (d < 6 ? 2.5 : 1) : 1)));
+      if (style === 'aline') Cv = Math.max(bodyC, Cf * 0.97);
+      const ex = Math.max(0, Cf - Cv), n = FOLDS[style], r0 = Cv / TAU;
+      let A = n ? Math.min(r0 * 0.3, (r0 / n) * 2 * Math.sqrt(ex / Cv)) : 0;
+      if (style === 'gathered') A *= 0.35 + 0.65 * sstep(0, 14, d); else A *= sstep(0, 10, d);
+      return { k: Math.max(1, Cv / Cb), A, n, C: Cv, hang };
+    }
     const d = waistY - y, br = bodyRingAt(B, y), bodyC = ellipseC(br.a, br.b);
     const Cf = Math.max(skirtFabricC(sk, B, d, waistC), bodyC + 2);
     let Cv = Cf;
@@ -220,7 +235,7 @@ function makeProfile(spec, B) {
     else A *= sstep(0, 10, d);
     return { a, b, A, n, C: Cv };
   };
-  return { waistY, hemY, skirtAt, isDress, style };
+  return { waistY, hemY, skirtAt, isDress, style, seamY: surf ? seamY : waistY };
 }
 
 function necklineCut(spec, B, t) {
@@ -234,7 +249,8 @@ function necklineCut(spec, B, t) {
 
 export function buildGarment(spec, B, texture, opts = {}) {
   const g = new THREE.Group();
-  const P = makeProfile(spec, B), { L, m } = B;
+  const surf = opts.surf || null;
+  const P = makeProfile(spec, B, surf), { L, m } = B;
   const scale = spec.scale || 25;
   const mainMat = new THREE.MeshStandardMaterial({ color: texture ? 0xffffff : spec.color, map: texture || null, roughness: 0.85, side: THREE.DoubleSide });
   const yTopGlobal = P.isDress ? L.neck - 1.2 : L.W + 3.2;
@@ -260,7 +276,14 @@ export function buildGarment(spec, B, texture, opts = {}) {
     return top;
   };
 
-  const pointAt = (y, t, v) => {
+  const pointAt = (y, t, v, extra = 0) => {
+    if (surf) {
+      if (P.isDress && y >= P.seamY - 0.01) return surf.point(y, t, off + (spec.closure === 'shirring' ? 0.1 : 0.35) + extra, v);
+      if (!P.isDress && y > P.waistY) return surf.point(y, t, off + 0.3 + extra, v);
+      const s = P.skirtAt(y), ph = s.n ? s.n * t + Math.PI / 2 : 0;
+      const r = s.hang.r(y, t) * s.k + off + 0.35 + s.A * Math.sin(ph) + extra;
+      return v.set(r * Math.sin(t), y, s.hang.cz + r * Math.cos(t));
+    }
     if (y >= P.waistY - 0.01 && P.isDress) {
       torsoPoint(B, y, t, true, v);
       const r = B.torso(y), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz);
@@ -292,6 +315,14 @@ export function buildGarment(spec, B, texture, opts = {}) {
   if (P.isDress && (spec.sleeves === 'cap' || spec.sleeves === 'short')) {
     const len = spec.sleeves === 'cap' ? 8 : 17;
     for (const s of [-1, 1]) {
+      const A = surf && surf.arm[s];
+      if (A) {
+        const rings = [];
+        const dArm = (A.S0[1] - L.armpit) / -A.u[1], top = A.rad(dArm + 3), r0 = top.r + (spec.sleeves === 'cap' ? 1.5 : 1.1);
+        for (let d = -3; d <= dArm + len; d += 1.2) { const c = [0, 1, 2].map(k => top.c[k] + A.u[k] * (d - dArm - 3)), r = r0 + Math.max(0, d - dArm) * 0.05 + (d < dArm ? Math.sin(Math.PI * Math.min(1, (dArm - d) / dArm)) * 1.6 - Math.max(0, (dArm - d) / dArm - 0.7) * 3 : 0); rings.push({ x: c[0], y: c[1], z: c[2], a: r, b: r * 1.05 }); }
+        g.add(new THREE.Mesh(tube(rings, 40), mainMat));
+        continue;
+      }
       const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.21 + (spec.sleeves === 'cap' ? 0.25 : 0.1), rings = [];
       for (let d = -1; d <= len; d += 1.5) {
         const C = (m.upperArm + (spec.sleeves === 'cap' ? 9 : 6) + d * 0.15) / TAU;
@@ -305,7 +336,7 @@ export function buildGarment(spec, B, texture, opts = {}) {
   if (spec.band && spec.band.on) {
     const bm = new THREE.MeshStandardMaterial({ color: spec.band.color, roughness: 0.7, side: THREE.DoubleSide });
     const h = Math.min(spec.band.width, (yTopGlobal - yBot) * 0.4), br = Math.max(3, Math.ceil(h / 0.8));
-    g.add(new THREE.Mesh(gridGeometry(br, N * 2, (i, j, v) => { const t = (Math.PI + j / (N * 2) * TAU); const y = yBot + h * i / (br - 1); pointAt(y, t, v); const s = P.skirtAt(y); v.x *= 1 + 0.25 / s.a; v.z *= 1 + 0.25 / s.b; return v; }), bm));
+    g.add(new THREE.Mesh(gridGeometry(br, N * 2, (i, j, v) => { const t = (Math.PI + j / (N * 2) * TAU); const y = yBot + h * i / (br - 1); if (surf) return pointAt(y, t, v, 0.25); pointAt(y, t, v); const s = P.skirtAt(y); v.x *= 1 + 0.25 / s.a; v.z *= 1 + 0.25 / s.b; return v; }), bm));
   }
   // waistband (skirts) or belt
   const beltOn = spec.belt && spec.belt.on;
@@ -315,6 +346,7 @@ export function buildGarment(spec, B, texture, opts = {}) {
     const y0 = P.waistY - (beltOn ? 2 : 0.6), y1 = P.waistY + (beltOn ? 2.5 : 3.4), br = 6, e = beltOn ? 1.2 : 0.95;
     g.add(new THREE.Mesh(gridGeometry(br, N, (i, j, v) => {
       const t = (Math.PI + j / N * TAU), y = y0 + (y1 - y0) * i / (br - 1);
+      if (surf) { surf.point(Math.max(y, P.waistY), t, off + e, v); v.y = y; return v; }
       torsoPoint(B, Math.max(y, P.waistY), t, P.isDress, v); v.y = y;
       const r = B.torso(P.waistY), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz);
       v.x += nx / nl * e; v.z += nz / nl * e; return v;
@@ -324,6 +356,7 @@ export function buildGarment(spec, B, texture, opts = {}) {
     const bm = mainMat, y0 = P.waistY - 0.5, y1 = P.waistY + 3.2, br = 5;
     g.add(new THREE.Mesh(gridGeometry(br, N * 2, (i, j, v) => {
       const t = (Math.PI + j / (N * 2) * TAU), y = y0 + (y1 - y0) * i / (br - 1);
+      if (surf) { surf.point(P.waistY, t, off + 1 + 0.35 * Math.sin(t * 40), v); v.y = y; return v; }
       torsoPoint(B, P.waistY, t, false, v); v.y = y;
       const r = B.torso(P.waistY), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz), e = 1 + 0.35 * Math.sin(t * 40);
       v.x += nx / nl * e; v.z += nz / nl * e; return v;
@@ -378,7 +411,7 @@ export class Stage {
     this.B = bodyModel(m);
     const token = (this._tok = (this._tok || 0) + 1);
     let obj;
-    this.anchors = null; this.rings = null;
+    this.anchors = null; this.rings = null; this.surf = null;
     if (look === 'basic') { // lifelike body from the CC0 MakeHuman mesh, shaped to her numbers
       try {
         const bs = await loadBase(); if (token !== this._tok) return;
@@ -386,7 +419,7 @@ export class Stage {
         const c = new THREE.Color(skin);
         const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.6, sheen: 0.25, sheenRoughness: 0.8, sheenColor: c.clone().lerp(new THREE.Color('#ffd9c7'), 0.5) });
         const mesh = new THREE.Mesh(r.geometry, mat); mesh.castShadow = mesh.receiveShadow = true;
-        obj = new THREE.Group(); obj.add(mesh); this.rings = r.rings; this.anchors = { top: r.top };
+        obj = new THREE.Group(); obj.add(mesh); this.rings = r.rings; this.anchors = { top: r.top }; this.surf = r.surface;
         // white underwear, one layer each, so a design can hide them (e.g. no bra under a blouse)
         const cloth = new THREE.MeshPhysicalMaterial({ color: '#F7F4EF', roughness: 0.75, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide });
         for (const k of ['bra', 'panty']) { const u = new THREE.Mesh(r.under[k], cloth.clone()); u.castShadow = true; u.userData.under = k; u.userData.inner = true; obj.add(u); }
@@ -408,6 +441,7 @@ export class Stage {
   // Underwear layers on the mannequin: { bra: true, panty: true }
   setLayers(l) {
     this.layers = { bra: true, panty: true, ...(l || {}) };
+    if (this.body) this.body.visible = !this.hideBody;
     this.body?.traverse(o => { const k = o.userData.under; if (!k) return; if ('hid' in o.userData) o.userData.hid = this.layers[k]; else o.visible = this.layers[k]; });
   }
   // Blue hologram look for the measurements screen
@@ -464,8 +498,9 @@ export class Stage {
   async setGarment(spec, fabricUrl) {
     const tex = await this.texture(fabricUrl);
     if (this.garment) { this.root.remove(this.garment); dispose(this.garment, true); }
-    this.garment = spec ? buildGarment(spec, this.B, tex) : null;
-    this.setLayers(spec ? spec.layers : null);
+    this.garment = spec ? buildGarment(spec, this.B, tex, { surf: this.surf }) : null;
+    // underwear under a garment is hidden unless she turns it on (a dress covers the bra, any garment covers the briefs)
+    this.setLayers(spec ? { bra: spec.type !== 'dress', panty: false, ...(spec.layers || {}) } : null);
     if (this.garment) this.root.add(this.garment);
   }
   view(which) {
