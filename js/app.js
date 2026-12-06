@@ -69,7 +69,7 @@ async function route() {
   if ($('#modal').open) $('#modal').close();
   parkStage();
   const [, name = 'designs', id] = (location.hash || '#/designs').split('/');
-  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (name === 'design' && a.dataset.tab === 'designs') || ((name === 'workshop' || name === 'school') && a.dataset.tab === 'designs') || (name === 'collection' && a.dataset.tab === 'closet')));
+  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (name === 'design' && a.dataset.tab === 'designs') || (name === 'workshop' && a.dataset.tab === 'designs') || (name === 'collection' && a.dataset.tab === 'closet')));
   view.innerHTML = '';
   window.scrollTo(0, 0);
   try { await (routes[name] || routes.designs)(id); } catch (e) { console.error(e); view.innerHTML = `<div class="empty"><div class="big">${t('Something went wrong')}</div>${esc(e.message)}</div>`; }
@@ -108,7 +108,7 @@ routes.designs = async () => {
 function designCard(d) {
   const badge = d.status === 'made' ? `<span class="badge made">✓ ${lab('made')}</span>` : d.status === 'almost' ? `<span class="badge almost">${lab('almost')}</span>` : '';
   return `<div class="card click" data-open="${d.id}"><div class="ph">${d.thumb ? `<img src="${d.thumb}" alt="">` : '<span class="ph-empty">✦</span>'}</div>${badge}
-  <div class="meta"><b>${esc(d.name)}</b><span class="small muted">${lab(d.type)} · ${lab(d.skirtStyle)}</span></div></div>`;
+  <div class="meta"><b>${esc(d.name)}</b><span class="small muted">${lab(d.type)} · ${lab(d.skirtStyle)}</span><div style="margin-top:8px"><a class="btn ghost sm" href="#/workshop/${d.id}" onclick="event.stopPropagation()">✂ ${t('Workshop')}</a></div></div></div>`;
 }
 async function createDesign(kind, extra = {}) {
   const p = await profile();
@@ -632,4 +632,9 @@ routes.settings = async () => {
 // ---------- start ----------
 applyStatic();
 route();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
+if ('serviceWorker' in navigator) {
+  // Always look for a new version; when one takes over, reload once so the page matches it.
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => { });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !sessionStorage.getItem('swReloaded')) { sessionStorage.setItem('swReloaded', '1'); location.reload(); } });
+}

@@ -114,7 +114,7 @@ export const ES = {
   'One-way prints and velvet': 'Estampados con dirección y terciopelo', 'This plan turns some pieces upside down to save fabric. If the print has a direction or the fabric has a nap, buy': 'Este plano voltea algunas piezas para ahorrar tela. Si el estampado tiene dirección o la tela tiene pelo, compra',
   'Not in this plan': 'No incluido en este plano', 'cut from the contrast fabric.': 'se corta de la tela de contraste.',
   'Includes 5% for pre-washing shrinkage and 10 cm to straighten the ends.': 'Incluye 5% por encogimiento al prelavar y 10 cm para emparejar los extremos.',
-  'Sewing school': 'Escuela de costura', 'lessons done': 'lecciones hechas', 'Tip': 'Consejo', 'I did it': 'Lo hice', 'Mark as not done': 'Marcar como no hecha', 'Well done!': '¡Muy bien!',
+  'Sewing school': 'Escuela de costura', 'School': 'Escuela', 'lessons done': 'lecciones hechas', 'Tip': 'Consejo', 'I did it': 'Lo hice', 'Mark as not done': 'Marcar como no hecha', 'Well done!': '¡Muy bien!',
   'Print practice sheets (4 × A4)': 'Imprimir hojas de práctica (4 × A4)',
   'Short practice lessons on scraps before the first real garment. Do them in order; tick each one when it feels easy. Your printed manual is always the final word for your machine.': 'Lecciones cortas de práctica con retazos antes de la primera prenda real. Hazlas en orden y marca cada una cuando te salga fácil. El manual impreso siempre tiene la última palabra sobre tu máquina.',
   'Straight lines': 'Líneas rectas', 'Curves': 'Curvas', 'Corners: stop on each dot, needle down, pivot': 'Esquinas: para en cada punto, aguja abajo, pivota', 'Spiral': 'Espiral',
