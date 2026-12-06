@@ -1,5 +1,5 @@
 // Step-by-step instructions for the Brother LX27NT, with warnings and workarounds.
-import { allPieces, yardage, estimateHem } from './pattern.js';
+import { allPieces, cutLayout, estimateHem } from './pattern.js';
 import { difficulty } from './garments.js';
 
 const B = (en, es) => ({ en, es });
@@ -68,7 +68,7 @@ export function steps(spec, m, fabric) {
   add(B('Pre-wash your fabric', 'Prelava la tela'), B('Wash and dry it the way you will wash the finished piece, then iron. Fabric shrinks the first time.', 'Lávala y sécala como lavarás la prenda terminada, luego plánchala. La tela encoge la primera vez.'));
   add(B('Prepare the pattern', 'Prepara el molde'), B('Print the pattern at 100% ("Actual size") and check the 5 cm square. Tape pages together using the corner dots (A1, A2…). Big rectangles and circle pieces are drawn straight on the fabric with the sizes shown.', 'Imprime el molde al 100% ("Tamaño real") y revisa el cuadrado de 5 cm. Une las hojas con cinta siguiendo los puntos de las esquinas (A1, A2…). Los rectángulos grandes y las piezas circulares se dibujan directo en la tela con las medidas indicadas.'));
   if (spec.type === 'dress') add(B('Sew a quick test bodice', 'Cose una prueba del corpiño'), B('Cut the bodice in calico, sew darts, shoulders and sides with long stitches, and try it on. Pinch or let out at the side seams and copy the changes to the paper pattern.', 'Corta el corpiño en calico, cose pinzas, hombros y costados con puntada larga y pruébatelo. Ajusta en los costados y pasa los cambios al molde de papel.'), B('Straight stitch, length 4 (basting)', 'Puntada recta, largo 4 (hilván)'));
-  add(B('Cut', 'Corta'), B('Fold the fabric right sides together, selvedges matching. Place "on fold" edges exactly on the fold, grain arrows parallel to the selvedge. Pin, cut on the solid line, and mark darts and notches with chalk.', 'Dobla la tela derecho con derecho, orillos juntos. Pon los bordes "al doblez" justo en el doblez y las flechas de hilo paralelas al orillo. Sujeta con alfileres, corta por la línea sólida y marca pinzas y piquetes con tiza.'));
+  add(B('Cut', 'Corta'), B('Follow the cutting layout above. Fold the fabric right sides together, selvedges matching. Place "on fold" edges exactly on the fold, grain arrows parallel to the selvedge. Pin, cut on the solid line, and mark darts and notches with chalk.', 'Sigue el plano de corte de arriba. Dobla la tela derecho con derecho, orillos juntos. Pon los bordes "al doblez" justo en el doblez y las flechas de hilo paralelas al orillo. Sujeta con alfileres, corta por la línea sólida y marca pinzas y piquetes con tiza.'));
   if (!knit) add(B('Finish the raw edges', 'Remata los bordes'), B('Your machine has no overlocker, so zigzag the side and centre-back edges of every piece before sewing so they don\'t fray.', 'Tu máquina no es overlock, así que pasa zigzag por los bordes laterales y del centro de la espalda de cada pieza antes de coser para que no se deshilachen.'), finish);
   if (spec.type === 'dress') {
     add(B('Sew the bodice darts', 'Cose las pinzas del corpiño'), B('Fold each dart along its centre, sew from the wide end to the point, and leave long threads at the point and tie them (don\'t backstitch at the point). Press waist darts toward the centre, bust darts downward.', 'Dobla cada pinza por el centro, cose desde lo ancho hasta la punta y deja hilos largos en la punta para anudarlos (no remates en la punta). Plancha las pinzas de cintura hacia el centro y las del busto hacia abajo.'), seamStitch);
@@ -111,9 +111,9 @@ export function steps(spec, m, fabric) {
 
 export function plan(spec, m, fabric) {
   const pieces = allPieces(m, spec);
-  const y = yardage(pieces, fabric && fabric.width ? fabric.width : 140);
+  const y = cutLayout(pieces, fabric && fabric.width ? fabric.width : 140);
   return {
-    pieces, metres: y.metres, tooWide: y.tooWide, hem: Math.round(estimateHem(m, spec)),
+    pieces, layout: y, metres: y.metres, tooWide: y.tooWide, hem: Math.round(estimateHem(m, spec)),
     difficulty: difficulty(spec), hours: difficulty(spec) * 2 + (spec.type === 'dress' ? 2 : 0),
     warnings: designWarnings(spec, m, fabric), notions: notions(spec, m), steps: steps(spec, m, fabric)
   };

@@ -247,21 +247,140 @@ export function estimateHem(m, spec) {
   return { pencil: m.hip, straight: m.hip + 4, aline: m.hip + 4 + L * 0.8, gathered: (m.hip + 4) * 1.8, half: Math.PI * (W / Math.PI + L), circle: TAU * (W / TAU + L) }[spec.skirtStyle] || m.hip + 4;
 }
 
-// ---------- Layout & yardage ----------
-export function yardage(pieces, fabricWidth = 140) {
-  const fw = fabricWidth / 2 - 1; // folded selvedge to selvedge
-  let y = 0, shelfH = 0, x = 0, singleExtra = 0, tooWide = [];
-  const items = pieces.map(p => ({ p, w: p.box[2] - p.box[0], h: p.box[3] - p.box[1] })).sort((a, b) => b.h - a.h);
-  for (const it of items) {
-    if (it.w > fw) {
-      if (it.w <= fabricWidth - 2 && !it.p.fold) { singleExtra += it.h * (/Cut 2/.test(it.p.cut) ? 2 : 1); tooWide.push(it.p.name); continue; }
-      tooWide.push(it.p.name); singleExtra += it.h * 2; continue;
+// ---------- Cutting layout & yardage ----------
+// Fabric folded lengthwise, right sides together: fold on the left (x = 0), selvedges on the right.
+// Grain lines stay parallel to the fold. A 1 cm raster packs the real piece shapes (not their boxes).
+const contrast = p => /contrast/i.test(p.cut);
+const swapXY = a => a.map(([x, y]) => [y, x]);
+function turned(p) { // long strips (waistband, bands) go with their length along the grain
+  const w = p.box[2] - p.box[0], h = p.box[3] - p.box[1];
+  if (!p.direct || p.direct.kind !== 'rect' || p.fold || w <= h) return p;
+  return { ...p, cutLine: swapXY(p.cutLine), box: [p.box[1], p.box[0], p.box[3], p.box[2]], grain: [[p.box[1] + h / 2, p.box[0] + w * 0.15], [p.box[1] + h / 2, p.box[2] - w * 0.15]] };
+}
+// Build the shape to place: mode n = as is, f = mirrored, r = turned 180°, m = opened out (piece + its mirror, for "on fold" pieces on open fabric)
+function shape(p, mode) {
+  const X = ([x, y]) => mode === 'f' ? [-x, y] : mode === 'r' ? [-x, -y] : [x, y];
+  let polys = [p.cutLine.map(X)], grain = p.grain ? p.grain.map(X) : null;
+  if (mode === 'm') polys = [p.cutLine, p.cutLine.map(([x, y]) => [-x, y])];
+  const all = polys.flat(), x0 = Math.min(...all.map(q => q[0])), y0 = Math.min(...all.map(q => q[1]));
+  polys = polys.map(pl => pl.map(([x, y]) => [x - x0, y - y0]));
+  if (grain) grain = grain.map(([x, y]) => [x - x0, y - y0]);
+  if (mode === 'm' && grain) grain = grain.map(([x, y]) => [x + 3, y]);
+  const pts = polys.flat();
+  return { polys, grain, w: Math.max(...pts.map(q => q[0])), h: Math.max(...pts.map(q => q[1])) };
+}
+function inPoly(x, y, pl) { let c = false; for (let i = 0, j = pl.length - 1; i < pl.length; j = i++) { const [xi, yi] = pl[i], [xj, yj] = pl[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; }
+function spans(s, gap) { // per 1 cm row: [from, to] columns covered (dilated by the gap)
+  const H = Math.ceil(s.h) + 1, rows = [];
+  for (let r = 0; r < H; r++) {
+    let a = Infinity, b = -Infinity;
+    for (const y of [r + 0.05, r + 0.5, r + 0.95]) for (const pl of s.polys) for (let i = 0, j = pl.length - 1; i < pl.length; j = i++) {
+      const [xi, yi] = pl[i], [xj, yj] = pl[j];
+      if ((yi > y) !== (yj > y)) { const x = (xj - xi) * (y - yi) / (yj - yi) + xi; a = Math.min(a, x); b = Math.max(b, x); }
     }
-    if (x + it.w > fw) { y += shelfH; x = 0; shelfH = 0; }
-    x += it.w + 1; shelfH = Math.max(shelfH, it.h);
+    rows.push(a === Infinity ? null : [Math.floor(a) - gap, Math.ceil(b) + gap]);
   }
-  const total = (y + shelfH + singleExtra) * 1.1 + 10;
-  return { metres: Math.ceil(total / 10) / 10, tooWide };
+  // dilate vertically
+  return rows.map((_, r) => { let a = Infinity, b = -Infinity; for (let k = -gap; k <= gap; k++) { const q = rows[r + k]; if (q) { a = Math.min(a, q[0]); b = Math.max(b, q[1]); } } return a === Infinity ? null : [a, b]; });
+}
+function pack(items, W) {
+  const cols = Math.floor(W), grid = [], placed = [];
+  const row = y => { while (grid.length <= y) grid.push(new Uint8Array(cols + 2)); return grid[y]; };
+  const free = (sp, x, y) => { for (let r = 0; r < sp.length; r++) { const s = sp[r]; if (!s) continue; const g = row(y + r); for (let c = Math.max(0, x + s[0]); c <= Math.min(cols, x + s[1]); c++) if (g[c]) return false; } return true; };
+  for (const it of items) {
+    let best = null;
+    for (const v of it.variants) {
+      const sp = spans(v, 1), maxX = it.atFold ? 0 : Math.floor(W - v.w);
+      if (maxX < 0) continue;
+      let found = null;
+      for (let y = 0; !found && y < 5000; y++) for (let x = 0; x <= maxX; x++) if (free(sp, x, y)) { found = [x, y]; break; }
+      if (found && (!best || found[1] + v.h < best.y + best.v.h - 0.5)) best = { v, sp, x: found[0], y: found[1] };
+    }
+    if (!best) continue;
+    spans(best.v, 0).forEach((s, r) => { if (!s) return; const g = row(best.y + r); for (let c = Math.max(0, best.x + s[0]); c <= Math.min(cols, best.x + s[1]); c++) g[c] = 1; });
+    placed.push({ p: it.p, ...best.v, x: best.x, y: best.y, mode: best.v.mode });
+  }
+  return { placed, H: placed.reduce((a, q) => Math.max(a, q.y + q.h), 0) };
+}
+function arrange(pieces, fabricWidth, turnable, allOpen) {
+  const FW = fabricWidth / 2 - 1, OW = fabricWidth - 2; // usable width, 1 cm off the selvedges
+  const folded = [], open = [], tooWide = [], noFit = [], split = [], skipped = [];
+  const vs = (p, modes) => modes.map(md => ({ ...shape(p, md), mode: md }));
+  const rot = p => turnable && p.direct && p.direct.kind === 'wedge';
+  for (let p of pieces) {
+    if (contrast(p)) { skipped.push(p.name); continue; }
+    p = turned(p);
+    const w = p.box[2] - p.box[0];
+    if (w <= FW && !allOpen) {
+      const n = /Cut 4/.test(p.cut) ? 2 : 1;
+      for (let i = 0; i < n; i++) folded.push({ p, atFold: !!p.fold, variants: vs(p, rot(p) && !p.fold ? ['n', 'r'] : ['n']) });
+      continue;
+    }
+    if (w > FW) tooWide.push(p.name);
+    if (p.fold && w * 2 > OW) { split.push(p.name); p = { ...p, fold: false, cut: 'Cut 2 (mirror)' }; }
+    if (p.fold) { open.push({ p, variants: vs(p, ['m']) }); continue; }
+    if (w > OW) noFit.push(p.name);
+    const n = /Cut 4/.test(p.cut) ? 4 : /Cut 2/.test(p.cut) ? 2 : 1;
+    for (let i = 0; i < n; i++) open.push({ p, variants: vs(p, i % 2 ? (rot(p) ? ['f', 'r'] : ['f']) : (rot(p) ? ['n', 'r'] : ['n'])) });
+  }
+  const size = it => it.variants[0].w * it.variants[0].h;
+  const order = a => a.sort((a, b) => (b.atFold || 0) - (a.atFold || 0) || size(b) - size(a));
+  const A = pack(order(folded), FW), Bk = pack(order(open), OW);
+  const total = A.H + (open.length ? Bk.H + 2 : 0);
+  const metres = Math.ceil((total * 1.05 + 10) / 10) / 10; // +5 % for shrinking and straightening, +10 cm to square the ends
+  return { fabricWidth, folded: A.placed, foldedH: A.H, open: Bk.placed, openH: open.length ? Bk.H : 0, metres, tooWide, noFit, split, skipped };
+}
+export function cutLayout(pieces, fabricWidth = 140) {
+  const best = turnable => { // try: small pieces on the folded part, or everything on open fabric; keep the shorter
+    const a = arrange(pieces, fabricWidth, turnable, false);
+    if (!a.open.length) return a;
+    const b = arrange(pieces, fabricWidth, turnable, true);
+    return b.metres < a.metres ? b : a;
+  };
+  const L = best(true), N = best(false);
+  if (N.metres <= L.metres) { N.napMetres = N.metres; return N; } // one-way layout is just as good
+  L.napMetres = N.metres; return L;
+}
+export function yardage(pieces, fabricWidth = 140) { const L = cutLayout(pieces, fabricWidth); return { metres: L.metres, tooWide: L.tooWide }; }
+
+const TINTS = ['#F3D9D4', '#E9DCC4', '#DCE3D6', '#E4D8E8', '#F6E6C9', '#D8E2EA'];
+export function layoutSVG(L, labels = {}) {
+  const tr = s => labels[s] || s;
+  const W = L.fabricWidth / 2, pad = 6, gapY = L.open.length && L.folded.length ? 10 : 0;
+  const fh = L.foldedH + 3, oh = L.openH + 3;
+  const totalH = (L.folded.length ? fh : 0) + (L.open.length ? gapY + oh : 0);
+  const VW = (L.open.length ? L.fabricWidth : W) + 22, VH = totalH + pad * 2;
+  const names = [...new Set([...L.folded, ...L.open].map(q => q.p.name))];
+  const tint = n => TINTS[names.indexOf(n) % TINTS.length];
+  const g = [`<svg class="layout" viewBox="-6 ${-pad} ${VW} ${VH}" xmlns="http://www.w3.org/2000/svg">${DEFS}`];
+  const ruler = (x, y0, h) => { for (let y = 10; y < h; y += 10) g.push(`<line x1="${x}" y1="${y0 + y}" x2="${x + (y % 50 ? 1.2 : 2.5)}" y2="${y0 + y}" stroke="#9A8F88" stroke-width="0.2"/>${y % 50 ? '' : `<text x="${x + 3.2}" y="${y0 + y + 0.8}" font-size="2" fill="#9A8F88">${y}</text>`}`); };
+  const draw = (q, ox, oy) => {
+    let out = '';
+    for (const pl of q.polys) out += `<path d="M${pl.map(([x, y]) => (x + ox).toFixed(1) + ' ' + (y + oy).toFixed(1)).join(' L')} Z" fill="${tint(q.p.name)}" stroke="#2E2A28" stroke-width="0.25"/>`;
+    if (q.grain) { const [[x1, y1], [x2, y2]] = q.grain; out += `<line x1="${(x1 + ox).toFixed(1)}" y1="${(y1 + oy).toFixed(1)}" x2="${(x2 + ox).toFixed(1)}" y2="${(y2 + oy).toFixed(1)}" stroke="#2E2A28" stroke-width="0.3" marker-start="url(#ar)" marker-end="url(#ar)"/>`; }
+    const fs = Math.max(1.6, Math.min(3, q.w / 10));
+    out += `<text x="${(ox + q.w / 2).toFixed(1)}" y="${(oy + q.h / 2).toFixed(1)}" font-size="${fs.toFixed(1)}" text-anchor="middle" font-family="Georgia" fill="#2E2A28">${tr(q.p.name)}</text>`;
+    if (q.mode === 'm') out += `<line x1="${(ox + q.w / 2).toFixed(1)}" y1="${oy}" x2="${(ox + q.w / 2).toFixed(1)}" y2="${(oy + q.h).toFixed(1)}" stroke="#B8975A" stroke-width="0.3" stroke-dasharray="1 0.8"/>`;
+    return out;
+  };
+  let y0 = 0;
+  if (L.folded.length) {
+    g.push(`<rect x="0" y="0" width="${W}" height="${fh}" fill="#FBF6EF" stroke="#C9B9A6" stroke-width="0.25"/>`);
+    g.push(`<line x1="0" y1="0" x2="0" y2="${fh}" stroke="#B8975A" stroke-width="0.6" stroke-dasharray="2 1.2"/>`);
+    g.push(`<text x="-2" y="${fh / 2}" font-size="2.2" fill="#B8975A" text-anchor="middle" transform="rotate(-90 -2 ${fh / 2})">${tr('FOLD')}</text>`);
+    g.push(`<text x="${W + 9}" y="${fh / 2}" font-size="2.2" fill="#9A8F88" text-anchor="middle" transform="rotate(90 ${W + 9} ${fh / 2})">${tr('SELVEDGES')}</text>`);
+    ruler(W, 0, fh);
+    for (const q of L.folded) g.push(draw(q, q.x, q.y + 1.5));
+    y0 = fh + gapY;
+  }
+  if (L.open.length) {
+    g.push(`<text x="0" y="${y0 - 2.5}" font-size="2.4" fill="#7D726C" font-family="Georgia">${tr(L.folded.length ? 'Then open the rest of the fabric (single layer)' : 'Open fabric (single layer)')}</text>`);
+    g.push(`<rect x="0" y="${y0}" width="${L.fabricWidth}" height="${oh}" fill="#FBF6EF" stroke="#C9B9A6" stroke-width="0.25"/>`);
+    ruler(L.fabricWidth, y0, oh);
+    for (const q of L.open) g.push(draw(q, q.x + 1, q.y + y0 + 1.5));
+  }
+  g.push('</svg>');
+  return g.join('');
 }
 
 // Lay out all pieces on one big sheet for printing

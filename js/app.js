@@ -2,9 +2,10 @@ import { db, uid, fileToDataURL } from './db.js';
 import { MEASURES, defaultMeasures, withDerived, newSpec, parseDescription, cleanSpec, lengthFor, LENGTHS, SKIRT_STYLES } from './garments.js';
 import { Stage } from './avatar.js';
 import { plan, MACHINE } from './workshop.js';
-import { previewSVG, tiledPages, fullSVG } from './pattern.js';
+import { previewSVG, tiledPages, fullSVG, cutLayout, layoutSVG } from './pattern.js';
 import { ai } from './ai.js';
 import { ES } from './i18n.js';
+import { LESSONS, practiceSheets } from './school.js';
 
 // ---------- basics ----------
 let LANG = localStorage.getItem('lang') || 'en';
@@ -68,7 +69,7 @@ async function route() {
   if ($('#modal').open) $('#modal').close();
   parkStage();
   const [, name = 'designs', id] = (location.hash || '#/designs').split('/');
-  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (name === 'design' && a.dataset.tab === 'designs') || (name === 'workshop' && a.dataset.tab === 'designs') || (name === 'collection' && a.dataset.tab === 'closet')));
+  $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === name || (name === 'design' && a.dataset.tab === 'designs') || ((name === 'workshop' || name === 'school') && a.dataset.tab === 'designs') || (name === 'collection' && a.dataset.tab === 'closet')));
   view.innerHTML = '';
   window.scrollTo(0, 0);
   try { await (routes[name] || routes.designs)(id); } catch (e) { console.error(e); view.innerHTML = `<div class="empty"><div class="big">${t('Something went wrong')}</div>${esc(e.message)}</div>`; }
@@ -96,7 +97,7 @@ routes.designs = async () => {
   view.innerHTML = `
   ${stale ? `<div class="notice row"><div><b>${t('Time to update your measurements')}</b><div class="small muted">${t('Your avatar is only as good as your numbers. It takes 5 minutes.')}</div></div><span class="spacer"></span><a class="btn sm" href="#/me">${t('Update')}</a></div>` : ''}
   <div class="hero"><div><div class="eyebrow">${t('The studio')}</div><h1>${t('Your designs')}</h1></div>
-    <div class="row"><button class="btn ghost" data-new="skirt">＋ ${t('Skirt')}</button><button class="btn ghost" data-new="dress">＋ ${t('Dress')}</button><button class="btn rose" data-new="describe">✦ ${t('Describe an idea')}</button></div></div>
+    <div class="row"><button class="btn ghost" data-new="skirt">＋ ${t('Skirt')}</button><button class="btn ghost" data-new="dress">＋ ${t('Dress')}</button><button class="btn rose" data-new="describe">✦ ${t('Describe an idea')}</button><a class="btn ghost" href="#/school">✎ ${t('Sewing school')}</a></div></div>
   <div class="chips" style="margin-bottom:14px">${['all', 'draft', 'almost', 'made'].map(f => `<button class="chip ${f === filter ? 'on' : ''}" data-f="${f}">${f === 'all' ? t('All') : lab(f)}</button>`).join('')}</div>
   ${shown.length ? `<div class="grid">${shown.map(designCard).join('')}</div>` :
       `<div class="empty"><div class="big">${t('Your first design starts here')}</div>${t('Pick a fabric, describe what you imagine (or dictate it), and try it on your avatar.')}</div>`}`;
@@ -362,25 +363,41 @@ routes.workshop = async (id) => {
   d.progress = d.progress || {};
   const stars = '★'.repeat(P.difficulty) + '☆'.repeat(5 - P.difficulty);
   view.innerHTML = `<div class="hero"><div><div class="eyebrow"><a href="#/design/${d.id}">← ${esc(d.name)}</a></div><h1>${t('Workshop')}</h1></div>
-    <div class="row"><button class="btn gold" id="print">⎙ ${t('Print pattern (A4)')}</button><button class="btn ghost" id="svg">${t('Full-size file')}</button></div></div>
+    <div class="row"><a class="btn ghost" href="#/school">✎ ${t('Sewing school')}</a><button class="btn gold" id="print">⎙ ${t('Print pattern (A4)')}</button><button class="btn ghost" id="svg">${t('Full-size file')}</button></div></div>
     <div class="grid wide" style="margin-bottom:16px">
       <div class="panel"><div class="eyebrow">${t('Overview')}</div><dl class="kv" style="margin-top:8px">
         <dt>${t('Difficulty')}</dt><dd style="color:var(--gold)">${stars}</dd>
         <dt>${t('Time')}</dt><dd>${t('about')} ${P.hours} h</dd>
-        <dt>${t('Fabric to buy')}</dt><dd><b>${P.metres} m</b> ${t('of')} ${fab?.width || 140} cm ${t('wide')}</dd>
+        <dt>${t('Fabric to buy')}</dt><dd><b id="buyM">${P.metres} m</b> ${t('of')} <span id="buyW">${fab?.width || 140}</span> cm ${t('wide')}</dd>
         <dt>${t('Fabric')}</dt><dd>${fab ? esc(fab.name) : t('Plain colour (choose a real fabric to get exact advice)')}</dd>
         <dt>${t('Hem width')}</dt><dd>${P.hem} cm</dd></dl></div>
       <div class="panel"><div class="eyebrow">${t('You will need')}</div><ul class="small" style="padding-left:18px;margin:8px 0 0">${P.notions.map(n => `<li>${L(n)}</li>`).join('')}</ul></div>
       <div class="panel"><div class="eyebrow">${MACHINE.name}</div><div class="small" style="margin-top:8px">${MACHINE.can.map(c => `<div>✓ ${L(c)}</div>`).join('')}${MACHINE.cannot.map(c => `<div class="muted">✕ ${L(c)}</div>`).join('')}</div></div>
     </div>
     ${P.warnings.map(w => `<div class="alert ${w.lvl}"><b>${L(w.t)}</b>${L(w.d)}</div>`).join('')}
-    ${P.tooWide.length ? `<div class="alert warn"><b>${t('Wide pieces')}</b>${t('These pieces are wider than your folded fabric and must be cut on a single layer:')} ${P.tooWide.join(', ')}</div>` : ''}
     <hr class="gold"><h2>${t('Pattern pieces')}</h2><p class="small muted">${t('Made from your measurements. Solid line = cutting line (seam allowance included). Dashed = sewing line.')}</p>
     <div class="pieces">${P.pieces.map(pc => `<div class="piece">${previewSVG(pc)}<b>${t(pc.name)}</b><div class="small muted">${t(pc.cut)}</div>${pc.direct ? `<div class="small" style="margin-top:4px">${directText(pc)}</div>` : ''}</div>`).join('')}</div>
+    <hr class="gold"><h2>${t('Cutting layout')}</h2><p class="small muted">${t('How to place the pieces on the fabric, drawn to scale. Fold the fabric in half lengthwise, right sides together, selvedges matching. Arrows = grain line, parallel to the fold.')}</p>
+    <div class="chips" id="fwChips" style="margin:10px 0">${[...new Set([fab?.width || 140, 112, 140, 150])].sort((a, b) => a - b).map(w => `<button class="chip" data-fw="${w}">${w} cm${fab && w === fab.width ? ' ★' : ''}</button>`).join('')}</div>
+    <div id="layoutBox"></div>
     <hr class="gold"><h2>${t('Step by step')}</h2><p class="small muted">${t('Tap a number when the step is done. Your progress is saved.')}</p>
     <ol class="steps">${P.steps.map((s, i) => `<li class="${d.progress[i] ? 'done' : ''}" data-i="${i}"><span class="n">${d.progress[i] ? '✓' : i + 1}</span><div class="txt"><b>${L(s.t)}</b>${L(s.d)}${s.mach ? `<div class="machine">⚙ ${L(s.mach)}</div>` : ''}</div></li>`).join('')}</ol>
     <div class="row" style="margin-top:20px"><button class="btn rose" id="made">✓ ${t('I made it!')}</button></div>
     <div class="print-only" id="printArea"></div>`;
+  const TL = new Proxy({}, { get: (_, k) => t(k) });
+  const showLayout = w => {
+    const Lo = cutLayout(P.pieces, w);
+    $$('#fwChips .chip').forEach(c => c.classList.toggle('on', +c.dataset.fw === w));
+    $('#buyM').textContent = Lo.metres + ' m'; $('#buyW').textContent = w;
+    const notes = [];
+    if (Lo.split.length) notes.push(`<div class="alert warn"><b>${t('Extra centre seam')}</b>${t('Too wide to cut in one piece even on open fabric. Cut it as two mirrored halves and add 1.5 cm seam allowance at the centre:')} ${Lo.split.map(t).join(', ')}</div>`);
+    if (Lo.noFit.length) notes.push(`<div class="alert bad"><b>${t('Does not fit this width')}</b>${Lo.noFit.map(t).join(', ')}. ${t('Choose a wider fabric.')}</div>`);
+    if (Lo.napMetres > Lo.metres) notes.push(`<div class="alert warn"><b>${t('One-way prints and velvet')}</b>${t('This plan turns some pieces upside down to save fabric. If the print has a direction or the fabric has a nap, buy')} <b>${Lo.napMetres} m</b>.</div>`);
+    if (Lo.skipped.length) notes.push(`<div class="alert ok"><b>${t('Not in this plan')}</b>${Lo.skipped.map(t).join(', ')}: ${t('cut from the contrast fabric.')}</div>`);
+    $('#layoutBox').innerHTML = `<div class="panel layout-wrap"><div class="row" style="justify-content:space-between"><b>${Lo.metres} m × ${w} cm</b><span class="small muted">${t('Includes 5% for pre-washing shrinkage and 10 cm to straighten the ends.')}</span></div>${layoutSVG(Lo, TL)}</div>${notes.join('')}`;
+  };
+  $$('#fwChips .chip').forEach(c => c.onclick = () => showLayout(+c.dataset.fw));
+  showLayout(fab?.width || 140);
   $$('.steps li .n').forEach(n => n.onclick = async () => { const i = n.parentNode.dataset.i; d.progress[i] = !d.progress[i]; await db.put('designs', d); n.parentNode.classList.toggle('done'); n.textContent = d.progress[i] ? '✓' : +i + 1; });
   $('#made').onclick = async () => { d.status = 'made'; d.madeDate = Date.now(); await db.put('designs', d); toast(t('Beautiful! It is now in your Wardrobe.')); location.hash = '#/design/' + d.id; sessionStorage.setItem('dtab', 'info'); };
   $('#print').onclick = () => {
@@ -396,6 +413,26 @@ function directText(pc) {
   if (k.kind === 'rect') return `${t('Draw on fabric')}: ${(k.w + k.sas[1] + k.sas[3]).toFixed(1)} × ${(k.h + k.sas[0] + k.sas[2]).toFixed(1)} cm ${t('(allowance included)')}`;
   return `${t('Draw on fabric with a tape measure pinned at one corner')}: ${t('waist radius')} ${(k.r - 1.5).toFixed(1)} cm, ${t('hem radius')} ${(k.r + k.L + 1.5).toFixed(1)} cm, ${t('angle')} ${k.deg}°`;
 }
+
+// ---------- SEWING SCHOOL ----------
+routes.school = async () => {
+  const done = await db.getKV('school', {});
+  const n = LESSONS.filter(l => done[l.id]).length;
+  view.innerHTML = `<div class="hero"><div><div class="eyebrow">${MACHINE.name}</div><h1>${t('Sewing school')}</h1></div>
+    <div class="row"><span class="small muted" style="color:var(--gold)"><b>${n}/${LESSONS.length}</b> ${t('lessons done')}</span></div></div>
+    <p class="muted" style="max-width:640px">${t('Short practice lessons on scraps before the first real garment. Do them in order; tick each one when it feels easy. Your printed manual is always the final word for your machine.')}</p>
+    <div class="progress"><span style="width:${Math.round(100 * n / LESSONS.length)}%"></span></div>
+    <div class="lessons">${LESSONS.map((l, i) => `<details class="lesson ${done[l.id] ? 'done' : ''}" ${!done[l.id] && LESSONS.findIndex(x => !done[x.id]) === i ? 'open' : ''}>
+      <summary><span class="n">${done[l.id] ? '✓' : i + 1}</span><span class="tt"><b>${L(l.t)}</b><span class="small muted">${L(l.why)} · ${l.mins} min</span></span></summary>
+      <ol>${l.steps.map(st => `<li>${L(st)}</li>`).join('')}</ol>
+      ${l.tip ? `<div class="alert ok"><b>${t('Tip')}</b>${L(l.tip)}</div>` : ''}
+      ${l.sheets ? `<button class="btn gold sm" id="sheets">⎙ ${t('Print practice sheets (4 × A4)')}</button>` : ''}
+      <div class="row" style="margin-top:12px"><button class="btn ${done[l.id] ? 'ghost' : 'rose'} sm" data-done="${l.id}">${done[l.id] ? t('Mark as not done') : '✓ ' + t('I did it')}</button></div>
+    </details>`).join('')}</div>
+    <div class="print-only" id="printArea"></div>`;
+  $$('[data-done]').forEach(b => b.onclick = async () => { const id = b.dataset.done; done[id] = !done[id]; await db.setKV('school', done); if (done[id]) toast(t('Well done!')); route(); });
+  const sh = $('#sheets'); if (sh) sh.onclick = () => { const TL = new Proxy({}, { get: (_, k) => t(k) }); $('#printArea').innerHTML = practiceSheets(TL).map(pg => `<div class="ppage">${pg}</div>`).join(''); setTimeout(() => window.print(), 300); };
+};
 
 // ---------- FABRICS ----------
 routes.fabrics = async () => {

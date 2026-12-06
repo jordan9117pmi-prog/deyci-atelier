@@ -105,5 +105,17 @@ export const ES = {
   'e.g. A midi A-line skirt with a gold band at the hem and pockets': 'ej. Una falda midi línea A con una franja dorada abajo y bolsillos', 'e.g. shorter, add pockets, V-neck': 'ej. más corta, con bolsillos, escote en V',
   'hem radius': 'radio de la basta', 'iPhone / iPad: open in Safari, tap Share, then "Add to Home Screen". Android / PC: use the browser menu, "Install app".': 'iPhone / iPad: abre en Safari, toca Compartir y luego "Agregar a inicio". Android / PC: menú del navegador, "Instalar app".',
   'of': 'de', 'pages': 'páginas', 'this month': 'este mes', 'waist radius': 'radio de cintura', 'wide': 'de ancho',
-  'Create a collection like "Summer collection" and add designs to it from each design\'s Details tab.': 'Crea una colección como "Colección de verano" y agrégale diseños desde la pestaña Detalles de cada uno.'
+  'Create a collection like "Summer collection" and add designs to it from each design\'s Details tab.': 'Crea una colección como "Colección de verano" y agrégale diseños desde la pestaña Detalles de cada uno.',
+  'Cutting layout': 'Plano de corte', 'FOLD': 'DOBLEZ', 'SELVEDGES': 'ORILLOS',
+  'Then open the rest of the fabric (single layer)': 'Luego abre el resto de la tela (una sola capa)', 'Open fabric (single layer)': 'Tela abierta (una sola capa)',
+  'How to place the pieces on the fabric, drawn to scale. Fold the fabric in half lengthwise, right sides together, selvedges matching. Arrows = grain line, parallel to the fold.': 'Cómo acomodar las piezas sobre la tela, dibujado a escala. Dobla la tela a lo largo, derecho con derecho, con los orillos juntos. Flechas = hilo de la tela, paralelo al doblez.',
+  'Extra centre seam': 'Costura extra al centro', 'Too wide to cut in one piece even on open fabric. Cut it as two mirrored halves and add 1.5 cm seam allowance at the centre:': 'Demasiado ancha para cortarla en una pieza, incluso con la tela abierta. Córtala en dos mitades en espejo y agrega 1.5 cm de margen al centro:',
+  'Does not fit this width': 'No cabe en este ancho', 'Choose a wider fabric.': 'Elige una tela más ancha.',
+  'One-way prints and velvet': 'Estampados con dirección y terciopelo', 'This plan turns some pieces upside down to save fabric. If the print has a direction or the fabric has a nap, buy': 'Este plano voltea algunas piezas para ahorrar tela. Si el estampado tiene dirección o la tela tiene pelo, compra',
+  'Not in this plan': 'No incluido en este plano', 'cut from the contrast fabric.': 'se corta de la tela de contraste.',
+  'Includes 5% for pre-washing shrinkage and 10 cm to straighten the ends.': 'Incluye 5% por encogimiento al prelavar y 10 cm para emparejar los extremos.',
+  'Sewing school': 'Escuela de costura', 'lessons done': 'lecciones hechas', 'Tip': 'Consejo', 'I did it': 'Lo hice', 'Mark as not done': 'Marcar como no hecha', 'Well done!': '¡Muy bien!',
+  'Print practice sheets (4 × A4)': 'Imprimir hojas de práctica (4 × A4)',
+  'Short practice lessons on scraps before the first real garment. Do them in order; tick each one when it feels easy. Your printed manual is always the final word for your machine.': 'Lecciones cortas de práctica con retazos antes de la primera prenda real. Hazlas en orden y marca cada una cuando te salga fácil. El manual impreso siempre tiene la última palabra sobre tu máquina.',
+  'Straight lines': 'Líneas rectas', 'Curves': 'Curvas', 'Corners: stop on each dot, needle down, pivot': 'Esquinas: para en cada punto, aguja abajo, pivota', 'Spiral': 'Espiral',
 };
