@@ -118,4 +118,7 @@ export const ES = {
   'Print practice sheets (4 × A4)': 'Imprimir hojas de práctica (4 × A4)',
   'Short practice lessons on scraps before the first real garment. Do them in order; tick each one when it feels easy. Your printed manual is always the final word for your machine.': 'Lecciones cortas de práctica con retazos antes de la primera prenda real. Hazlas en orden y marca cada una cuando te salga fácil. El manual impreso siempre tiene la última palabra sobre tu máquina.',
   'Straight lines': 'Líneas rectas', 'Curves': 'Curvas', 'Corners: stop on each dot, needle down, pivot': 'Esquinas: para en cada punto, aguja abajo, pivota', 'Spiral': 'Espiral',
+  'Edit on the body': 'Editar sobre el cuerpo', 'Default': 'Por defecto', "Load Deyci's measurements": 'Cargar las medidas de Deyci', "Deyci's measurements loaded. Press Save to keep them.": 'Medidas de Deyci cargadas. Pulsa Guardar para conservarlas.',
+  'Two ways to change a number: type it or use the arrows, or press Edit on the body (hologram) and drag a red ribbon. Sideways = wider or narrower; up and down = longer or shorter.': 'Dos formas de cambiar un número: escríbelo o usa las flechas, o pulsa Editar sobre el cuerpo (holograma) y arrastra un lazo rojo. De lado = más ancho o más angosto; arriba y abajo = más largo o más corto.',
+  'Layers': 'Capas', 'Show or hide what is under the design.': 'Muestra u oculta lo que va debajo del diseño.', 'Bra': 'Brasier', 'Briefs': 'Panty',
 };

@@ -139,8 +139,10 @@ export class MeasureTool {
     this.paint();
   }
   item(key) { return this.items.find(i => i.r.key === key); }
+  setEnabled(on) { this.enabled = !!on; this.group.visible = this.enabled; if (!on) { this.hover = null; this.drag = null; this.s.controls.enabled = true; this.s.renderer.domElement.style.cursor = ''; } this.paint(); }
   select(key) { this.sel = key; this.paint(); }
   paint() {
+    if (this.enabled === false) { this.tag.hidden = true; return; }
     for (const it of this.items) {
       const on = it.r.key === this.sel || it.r.key === this.hover || (this.drag && this.drag.key === it.r.key);
       it.vis.visible = on || this.showAll;
@@ -157,6 +159,7 @@ export class MeasureTool {
     } else this.tag.hidden = true;
   }
   pick(e) {
+    if (this.enabled === false) return null;
     const rc = this.s.renderer.domElement.getBoundingClientRect();
     this.ptr.set((e.clientX - rc.left) / rc.width * 2 - 1, -((e.clientY - rc.top) / rc.height) * 2 + 1);
     this.ray.setFromCamera(this.ptr, this.s.camera);
@@ -173,7 +176,7 @@ export class MeasureTool {
     this.s.controls.enabled = false;
     const sx = new THREE.Vector3(...r.c).multiplyScalar(0.01).project(this.s.camera), rc = this.s.renderer.domElement.getBoundingClientRect();
     const cx = rc.left + (sx.x + 1) / 2 * rc.width;
-    const side = r.kind === 'H' ? 0 : (e.clientX >= cx ? 1 : -1);
+    const side = r.kind === 'H' ? 0 : (Math.abs(e.clientX - cx) < 14 ? 1 : e.clientX >= cx ? 1 : -1); // touched the front of the ring: dragging right widens
     const cur = this.B.m;
     this.drag = { key: r.key, r, x0: e.clientX, y0: e.clientY, v0: r.C, value: r.C, side, k: this.cmPerPx(r.c), axis: null,
       vKey: r.vKey, vLabel: r.vKey ? ({ backLength: 'Centre back length', hipDepth: 'Hip depth', armLength: 'Arm length', pantLength: 'Waist to ankle' })[r.vKey] : null, vV0: r.vKey ? cur[r.vKey] : 0, vValue: r.vKey ? cur[r.vKey] : 0 };

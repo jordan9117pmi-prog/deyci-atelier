@@ -387,6 +387,9 @@ export class Stage {
         const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.6, sheen: 0.25, sheenRoughness: 0.8, sheenColor: c.clone().lerp(new THREE.Color('#ffd9c7'), 0.5) });
         const mesh = new THREE.Mesh(r.geometry, mat); mesh.castShadow = mesh.receiveShadow = true;
         obj = new THREE.Group(); obj.add(mesh); this.rings = r.rings; this.anchors = { top: r.top };
+        // white underwear, one layer each, so a design can hide them (e.g. no bra under a blouse)
+        const cloth = new THREE.MeshPhysicalMaterial({ color: '#F7F4EF', roughness: 0.75, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide });
+        for (const k of ['bra', 'panty']) { const u = new THREE.Mesh(r.under[k], cloth.clone()); u.castShadow = true; u.userData.under = k; u.userData.inner = true; obj.add(u); }
       } catch (e) { console.warn(e); obj = null; }
     }
     if (look === 'real' && glb) {
@@ -396,9 +399,15 @@ export class Stage {
     if (!obj) obj = buildHuman(this.B, skin, hair || { style: 'long', color: '#2B1D16' }, look === 'real' ? 'semi' : look, eyes);
     if (this.body) { this.root.remove(this.body); if (!this.body.userData.keep) dispose(this.body); else if (this.body !== obj) this.body.clear(); }
     this.body = obj; this.root.add(this.body);
+    this.setLayers(this.layers);
     if (this.holo) this.applyHolo(true);
     this.controls.target.set(0, m.height * 0.0052, 0);
     if (this.measure) this.measure.update(this.B);
+  }
+  // Underwear layers on the mannequin: { bra: true, panty: true }
+  setLayers(l) {
+    this.layers = { bra: true, panty: true, ...(l || {}) };
+    this.body?.traverse(o => { const k = o.userData.under; if (!k) return; if ('hid' in o.userData) o.userData.hid = this.layers[k]; else o.visible = this.layers[k]; });
   }
   // Blue hologram look for the measurements screen
   setHolo(on) {
@@ -455,6 +464,7 @@ export class Stage {
     const tex = await this.texture(fabricUrl);
     if (this.garment) { this.root.remove(this.garment); dispose(this.garment, true); }
     this.garment = spec ? buildGarment(spec, this.B, tex) : null;
+    this.setLayers(spec ? spec.layers : null);
     if (this.garment) this.root.add(this.garment);
   }
   view(which) {

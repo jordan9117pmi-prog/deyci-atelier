@@ -37,8 +37,12 @@ const lab = k => t(LABEL[k] || k);
 // ---------- profile & stage ----------
 async function profile() {
   const p = await db.getKV('profile', null);
-  if (p) { p.m = withDerived(p.m); p.hair = p.hair || { style: 'long', color: '#2B1D16' }; p.look = p.look || 'real'; p.eyes = p.eyes || '#5A3A22'; return p; }
-  return { m: defaultMeasures(), skin: '#C99A74', hair: { style: 'long', color: '#2B1D16' }, look: 'real', eyes: '#5A3A22', photo: null, history: [], name: 'Deyci' };
+  if (p) {
+    p.m = withDerived(p.m); p.hair = p.hair || { style: 'long', color: '#2B1D16' }; p.look = p.look || 'basic'; p.eyes = p.eyes || '#5A3A22';
+    if (p.lv !== 2) { p.look = 'basic'; p.lv = 2; await db.setKV('profile', p); } // for now designs use the mannequin built from her measurements
+    return p;
+  }
+  return { m: defaultMeasures(), skin: '#C99A74', hair: { style: 'long', color: '#2B1D16' }, look: 'basic', lv: 2, eyes: '#5A3A22', photo: null, history: [], name: 'Deyci' };
 }
 let stage = null;
 // Her 3D avatar: one uploaded on this device wins; otherwise the one that ships with the app (avatar/deyci.glb)
@@ -112,11 +116,28 @@ routes.designs = async () => {
   $$('[data-f]').forEach(b => b.onclick = () => { sessionStorage.setItem('dfilter', b.dataset.f); route(); });
   $$('[data-new]').forEach(b => b.onclick = () => createDesign(b.dataset.new));
   $$('[data-open]').forEach(c => c.onclick = () => location.hash = '#/design/' + c.dataset.open);
+  $$('[data-deld]').forEach(b => b.onclick = async e => { e.stopPropagation(); if (await confirmBox(t('Delete this design?'))) { await db.del('designs', b.dataset.deld); route(); } });
+  refreshThumbs(shown, p);
 };
+// Pictures made with an older avatar are redrawn on the mannequin in underwear, one at a time
+const THUMB_V = 2;
+async function refreshThumbs(list, p) {
+  const old = list.filter(d => d.tv !== THUMB_V); if (!old.length) return;
+  const s = getStage(), here = location.hash;
+  if (s.el.parentNode?.id !== 'stageHome') return;
+  await showBody(s, p);
+  for (const d of old) {
+    if (location.hash !== here || s.el.parentNode?.id !== 'stageHome') return; // she moved on: stop
+    await s.setGarment(d, await fabricUrl(d));
+    d.thumb = await thumb(s); d.tv = THUMB_V; await db.put('designs', d);
+    const img = document.querySelector(`[data-open="${d.id}"] .ph`); if (img) img.innerHTML = `<img src="${d.thumb}" alt="">`;
+  }
+  await s.setGarment(null);
+}
 function designCard(d) {
   const badge = d.status === 'made' ? `<span class="badge made">✓ ${lab('made')}</span>` : d.status === 'almost' ? `<span class="badge almost">${lab('almost')}</span>` : '';
   return `<div class="card click" data-open="${d.id}"><div class="ph">${d.thumb ? `<img src="${d.thumb}" alt="">` : '<span class="ph-empty">✦</span>'}</div>${badge}
-  <div class="meta"><b>${esc(d.name)}</b><span class="small muted">${lab(d.type)} · ${lab(d.skirtStyle)}</span><div style="margin-top:8px"><a class="btn ghost sm" href="#/workshop/${d.id}" onclick="event.stopPropagation()">✂ ${t('Workshop')}</a></div></div></div>`;
+  <div class="meta"><b>${esc(d.name)}</b><span class="small muted">${lab(d.type)} · ${lab(d.skirtStyle)}</span><div class="row" style="margin-top:8px;gap:6px"><a class="btn ghost sm" href="#/workshop/${d.id}" onclick="event.stopPropagation()">✂ ${t('Workshop')}</a><span class="spacer"></span><button class="btn ghost sm" data-deld="${d.id}" title="${t('Delete')}" style="color:var(--bad)">🗑 ${t('Delete')}</button></div></div></div>`;
 }
 async function createDesign(kind, extra = {}) {
   const p = await profile();
@@ -144,10 +165,11 @@ routes.design = async (id) => {
     const my = ++pending;
     await s.setGarment(d, await fabricUrl(d));
     if (my !== pending) return;
-    if (save) { clearTimeout(redraw.t); redraw.t = setTimeout(async () => { d.thumb = await thumb(s); await db.put('designs', d); }, 700); }
+    if (save) { clearTimeout(redraw.t); redraw.t = setTimeout(async () => { d.thumb = await thumb(s); d.tv = THUMB_V; await db.put('designs', d); }, 700); }
   };
-  await redraw(!d.thumb);
-  if (!d.thumb) { d.thumb = await thumb(s); await db.put('designs', d); }
+  const fresh = d.thumb && d.tv === THUMB_V;
+  await redraw(!fresh);
+  if (!fresh) { d.thumb = await thumb(s); d.tv = THUMB_V; await db.put('designs', d); }
   $('#share').onclick = () => shareDesign(d, s);
 
   const side = $('#side');
@@ -206,6 +228,7 @@ routes.design = async (id) => {
       redraw(); after && after(k);
     }));
   }
+  const lay = () => ({ bra: true, panty: true, ...(d.layers || {}) });
   function sideEdit(el) {
     el.innerHTML = `<div class="ctrl"><div class="lab">${t('Garment')}</div>${seg('type', ['skirt', 'dress'], d.type)}</div>
       <div class="ctrl"><div class="lab">${t('Skirt shape')}</div>${seg('skirtStyle', SKIRT_STYLES, d.skirtStyle)}</div>
@@ -215,7 +238,10 @@ routes.design = async (id) => {
       <div class="ctrl"><div class="lab">${t('Waistline')}</div>${seg('waistline', ['natural', 'empire', 'none'], d.waistline)}</div>
       <div class="ctrl"><div class="lab">${t('Neckline')}</div>${seg('neckline', ['round', 'v', 'square'], d.neckline)}</div>
       <div class="ctrl"><div class="lab">${t('Sleeves')}</div>${seg('sleeves', ['straps', 'sleeveless', 'cap', 'short'], d.sleeves)}</div>` : ''}
-      <div class="ctrl"><div class="lab">${t('Fabric')}</div>${fabPicker()}<div class="row" style="margin-top:8px"><span class="small muted">${t('Plain colour')}</span><input type="color" id="col" value="${d.color}"></div></div>`;
+      <div class="ctrl"><div class="lab">${t('Fabric')}</div>${fabPicker()}<div class="row" style="margin-top:8px"><span class="small muted">${t('Plain colour')}</span><input type="color" id="col" value="${d.color}"></div></div>
+      <div class="ctrl"><div class="lab">${t('Layers')}</div><div class="small muted" style="margin-bottom:6px">${t('Show or hide what is under the design.')}</div>
+        <div class="seg"><button class="on" disabled>✓ ${lab(d.type)}</button>${['bra', 'panty'].map(k => `<button data-layer="${k}" class="${lay()[k] ? 'on' : ''}">${lay()[k] ? '◉' : '○'} ${t({ bra: 'Bra', panty: 'Briefs' }[k])}</button>`).join('')}</div></div>`;
+    $$('[data-layer]', el).forEach(b => b.onclick = () => { const k = b.dataset.layer; d.layers = { ...lay(), [k]: !lay()[k] }; s.setLayers(d.layers); sideEdit(el); redraw(); });
     bindSegs(el, (k) => { if (k === 'type') { if (isDefaultName(d.name)) { d.name = t(d.type === 'dress' ? 'New dress' : 'New skirt'); $('#dname').textContent = d.name; } sideEdit(el); } });
     bindFab(el);
     $('#col', el).oninput = e => { d.color = e.target.value; d.fabricId = null; redraw(); };
@@ -577,8 +603,9 @@ routes.me = async () => {
       <p class="small muted">${t('Measure in centimetres, over underwear, with the tape snug but not tight. Update once a month.')} ${t('Numbers follow the Points of Measure guide.')}</p>
       ${!p.m.crossFrontOk ? `<div class="alert warn small">${t('Cross front (6) looks like a measurement around the body. It should be the width across the chest, armhole to armhole (about 28–34 cm). The app is estimating it for now.')}</div>` : ''}
       ${!p.m.bustPointOk ? `<div class="alert warn small">${t('Bust point length (15) looks short: it should reach from the side of the neck down to the bust point, usually a bit more than the armhole depth (8). The app is estimating it for now.')}</div>` : ''}
-      <div class="row" style="margin:6px 0 10px"><div class="seg" id="viewMode"><button data-vm="holo" class="on">◈ ${t('Hologram')}</button><button data-vm="skin">${t('Skin')}</button></div></div>
-      <p class="small muted">${t('Two ways to change a number: type it or use the arrows, or touch the red ribbon on the body and drag it. Sideways = wider or narrower; up and down = longer or shorter.')}</p>
+      <div class="row" style="margin:6px 0 10px;gap:8px"><div class="seg" id="viewMode"><button data-vm="holo" class="on">◈ ${t('Hologram')}</button><button data-vm="skin">${t('Skin')}</button></div>
+        <button class="btn ghost sm" id="editRib">✎ ${t('Edit on the body')}</button><span class="spacer"></span><button class="btn ghost sm" id="defM" title="${t('Load Deyci\'s measurements')}">↺ ${t('Default')}</button></div>
+      <p class="small muted">${t('Two ways to change a number: type it or use the arrows, or press Edit on the body (hologram) and drag a red ribbon. Sideways = wider or narrower; up and down = longer or shorter.')}</p>
       <div class="meas">${MEASURES.map(([k, label, , tip, n]) => `<div class="mcell" data-mc="${k}"><label class="f">${n ? n + ' · ' : ''}${t(label)}</label><div class="stepper"><button type="button" data-step="-0.5" aria-label="−">▼</button><input type="number" step="0.5" inputmode="decimal" data-m="${k}" value="${p.m[k]}"><button type="button" data-step="0.5" aria-label="+">▲</button></div><div class="tip">${t(tip)}</div></div>`).join('')}</div>
       <label class="f">${t('Skin tone')}</label><div class="row">${['#F3D3BD', '#E8C4A8', '#E2B896', '#C99A74', '#A87652', '#7A5038'].map(c => `<button class="sw-skin" data-skin="${c}" style="width:34px;height:34px;border-radius:50%;border:2px solid ${p.skin === c ? 'var(--gold)' : 'transparent'};background:${c};cursor:pointer"></button>`).join('')}</div>
       <label class="f">${t('Avatar style')}</label><div class="seg">${['basic', 'semi', 'real'].map(k => `<button data-look="${k}" class="${p.look === k ? 'on' : ''}">${t({ basic: 'Basic', semi: 'Semi-realistic', real: 'Realistic' }[k])}</button>`).join('')}</div>
@@ -597,9 +624,14 @@ routes.me = async () => {
   s.measure = new MeasureTool(s, {
     label: t,
     onChange: (key, v) => { const i = $(`[data-m="${key}"]`); if (i) { i.value = v; } mark(key); live(); },
-    onSelect: key => { mark(key); const c = $(`[data-mc="${key}"]`); if (c && window.innerWidth >= 900) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    onSelect: key => mark(key) // highlight only: moving the page would pull the ribbon away from her finger
   });
   s.measure.showAll = true;
+  let editing = false;
+  const ribbons = () => { s.measure?.setEnabled(s.holo && editing); const b = $('#editRib'); if (b) { b.style.display = s.holo ? '' : 'none'; b.classList.toggle('rose', editing); b.classList.toggle('ghost', !editing); } };
+  ribbons();
+  $('#editRib').onclick = () => { editing = !editing; ribbons(); };
+  $('#defM').onclick = () => { const d = defaultMeasures(); $$('[data-m]').forEach(i => { if (d[i.dataset.m] != null) i.value = d[i.dataset.m]; }); live(); toast(t('Deyci\'s measurements loaded. Press Save to keep them.')); };
   const hasGLB = !!(await avatarGLB());
   const meLook = () => s.holo ? 'basic' : p.look; // the hologram is the lifelike body shaped to her numbers
   await showBody(s, p, p.m, meLook()); await s.setGarment(null);
@@ -614,7 +646,7 @@ routes.me = async () => {
     b.onpointerdown = e => { e.preventDefault(); bump(); tmr = setTimeout(() => { rep = setInterval(bump, 90); }, 420); };
     b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
   });
-  $$('[data-vm]').forEach(b => b.onclick = () => { $$('[data-vm]').forEach(x => x.classList.toggle('on', x === b)); s.setHolo(b.dataset.vm === 'holo'); live(); });
+  $$('[data-vm]').forEach(b => b.onclick = () => { $$('[data-vm]').forEach(x => x.classList.toggle('on', x === b)); s.setHolo(b.dataset.vm === 'holo'); ribbons(); live(); });
   $$('[data-skin]').forEach(b => b.onclick = () => { p.skin = b.dataset.skin; $$('[data-skin]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : 'transparent'); live(); });
   const lookBox = async () => {
     const box = $('#lookBox'); if (!box) return;
