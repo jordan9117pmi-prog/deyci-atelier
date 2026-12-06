@@ -56,7 +56,7 @@ export function bodySDF(B, hair, look = 'basic') {
   });
   const feet = [-1, 1].map(s => chain([[s * 7.3, 4.2, -2.5], [s * 7.6, 3.4, 3], [s * 7.9, 2.6, 11.5]], [3.3, 3.2, 2.6]));
   // arms (A-pose)
-  const lenU = m.armLength * 0.54, lenF = m.armLength * 0.46, total = lenU + lenF, ang = 0.16;
+  const lenU = m.armLength * 0.54, lenF = m.armLength * 0.46, total = lenU + lenF, ang = 0.21;
   const arms = [-1, 1].map(s => {
     const x0 = s * (m.shoulder / 2 - 2.6), pts = [], rad = [];
     const prof = [[0, m.upperArm * 1.08], [0.2, m.upperArm], [0.45, m.upperArm * 0.9], [0.54, m.upperArm * 0.8], [0.7, m.upperArm * 0.86], [1, m.wrist]];
@@ -171,7 +171,7 @@ export function buildHuman(B, skin = '#C99A74', hair = { style: 'long', color: '
     const hc = new THREE.Color(hair.color);
     const hairMat = new THREE.MeshStandardMaterial({ color: hc, roughness: 0.5, metalness: 0.05, envMapIntensity: 0.6 });
     const top = { ...S.box, y0: B.L.bust - 8, x0: -16, x1: 16 };
-    const h = new THREE.Mesh(mesh(S.hair, top, 0.9), hairMat); h.castShadow = true; g.add(h);
+    const h = new THREE.Mesh(mesh(S.hair, top, 0.9), hairMat); h.castShadow = true; h.userData.hair = true; g.add(h);
   }
   if (look === 'semi') g.add(face(S.headC, S.headR, skin, hair.color, eyes));
   return g;

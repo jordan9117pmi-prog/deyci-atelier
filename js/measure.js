@@ -10,19 +10,24 @@ const ellipseC = (a, b) => Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a +
 export function holoMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: true, side: THREE.FrontSide,
-    uniforms: { uColor: { value: new THREE.Color('#38B6FF') }, uTime: { value: 0 } },
+    uniforms: { uFill: { value: new THREE.Color('#0B5FA5') }, uLine: { value: new THREE.Color('#3EB8F5') }, uLines: { value: 85.0 } },
     vertexShader: `varying vec3 vN; varying vec3 vW; varying vec3 vV;
       void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
         vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }`,
-    fragmentShader: `uniform vec3 uColor; uniform float uTime; varying vec3 vN; varying vec3 vW; varying vec3 vV;
+    fragmentShader: `uniform vec3 uFill; uniform vec3 uLine; uniform float uLines; varying vec3 vN; varying vec3 vW; varying vec3 vV;
       void main(){
-        float fr = pow(1.0 - abs(dot(normalize(vN), vV)), 2.2);
-        float ln = fract(vW.y * 62.0 - uTime * 0.15);
-        float stripe = smoothstep(0.0, 0.18, ln) * (1.0 - smoothstep(0.52, 0.7, ln));
-        float body = 0.5 + 0.5 * stripe;
-        vec3 col = uColor * (0.55 + 0.75 * stripe) + vec3(0.55, 0.85, 1.0) * fr * 0.9;
-        float a = clamp(0.32 + 0.5 * stripe + 0.5 * fr, 0.0, 1.0) * body + fr * 0.25;
-        gl_FragColor = vec4(col, clamp(a, 0.0, 0.95));
+        vec3 n = normalize(vN);
+        float ndv = abs(dot(n, vV));
+        float fr = pow(1.0 - ndv, 2.5);
+        float shade = 0.55 + 0.45 * max(dot(n, normalize(vec3(0.3, 0.6, 0.8))), 0.0);
+        // thin bright scan lines, anti-aliased with screen-space derivatives
+        float f = vW.y * uLines;
+        float w = fwidth(f) * 1.2;
+        float d = abs(fract(f) - 0.5);
+        float line = 1.0 - smoothstep(0.17 - w, 0.17 + w, d);
+        vec3 col = mix(uFill * 0.75, uLine * 1.25, line) * shade + vec3(0.25, 0.7, 1.0) * fr * 0.9;
+        float a = mix(0.5, 1.0, line) + fr * 0.35;
+        gl_FragColor = vec4(col, clamp(a, 0.0, 1.0));
       }`
   });
 }
@@ -30,7 +35,7 @@ export function holoMaterial() {
 // ---------- where each measurement lives on the body (all in cm, body space) ----------
 // kind: 'C' = circumference (drag sideways), 'H' = height/length (drag up/down), 'W' = width (drag sideways)
 function arm(m, B, s, f) {
-  const sh = B.L.shoulder, total = m.armLength, ang = 0.16, x0 = s * (m.shoulder / 2 - 2.6), d = total * f;
+  const sh = B.L.shoulder, total = m.armLength, ang = 0.21, x0 = s * (m.shoulder / 2 - 2.6), d = total * f;
   return [x0 + s * Math.sin(ang) * d, sh - 2.5 - Math.cos(ang) * d, -0.8];
 }
 export function ribbons(B) {
@@ -46,8 +51,8 @@ export function ribbons(B) {
   const nr = m.neck / TAU * 1.06;
   out.push({ key: 'neck', label: 'Neck', kind: 'C', c: [0, L.neck + 1, -0.2], a: nr, b: nr * 0.95, C: m.neck });
   const bi = arm(m, B, 1, 0.22), wr = arm(m, B, 1, 0.97);
-  out.push({ key: 'upperArm', label: 'Bicep', kind: 'C', c: bi, a: m.upperArm / TAU * 1.08, b: m.upperArm / TAU * 1.08, C: m.upperArm, tilt: 0.16 });
-  out.push({ key: 'wrist', label: 'Wrist', kind: 'C', c: wr, a: m.wrist / TAU * 1.12, b: m.wrist / TAU * 1.12, C: m.wrist, tilt: 0.16, vKey: 'armLength', vSign: -1 });
+  out.push({ key: 'upperArm', label: 'Bicep', kind: 'C', c: bi, a: m.upperArm / TAU * 1.08, b: m.upperArm / TAU * 1.08, C: m.upperArm, tilt: 0.21 });
+  out.push({ key: 'wrist', label: 'Wrist', kind: 'C', c: wr, a: m.wrist / TAU * 1.12, b: m.wrist / TAU * 1.12, C: m.wrist, tilt: 0.21, vKey: 'armLength', vSign: -1 });
   const lk = B.leg(L.knee), la = B.leg(13);
   out.push({ key: 'waistToKnee', label: 'Waist to knee', kind: 'H', c: [lk.x, L.knee, 0], a: lk.r * 1.25, b: lk.r * 1.2, C: m.waistToKnee, vSign: -1 });
   out.push({ key: 'ankle', label: 'Ankle', kind: 'C', c: [la.x, 13, 0], a: m.ankle / TAU * 1.12, b: m.ankle / TAU * 1.12, C: m.ankle, vKey: 'pantLength', vSign: -1 });

@@ -5,6 +5,10 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildHuman } from './body.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { holoMaterial } from './measure.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 const N = 72; // points around each ring
 const TAU = Math.PI * 2;
@@ -138,7 +142,7 @@ export function buildBody(B, skin) {
   // arms (slight A-pose)
   const m = B.m, sh = L.shoulder, lenU = m.armLength * 0.54, lenF = m.armLength * 0.46;
   for (const s of [-1, 1]) {
-    const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.16, rings = [];
+    const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.21, rings = [];
     const prof = [[0, m.upperArm * 1.12], [0.25, m.upperArm], [0.5, m.upperArm * 0.95], [0.53, m.upperArm * 0.82], [0.75, m.upperArm * 0.8], [1, m.wrist + 0.5]];
     const at = f => { for (let k = 1; k < prof.length; k++) if (f <= prof[k][0]) { const [fa, ca] = prof[k - 1], [fb, cb] = prof[k]; return ca + (cb - ca) * (f - fa) / (fb - fa); } return m.wrist; };
     const total = lenU + lenF;
@@ -286,10 +290,10 @@ export function buildGarment(spec, B, texture, opts = {}) {
   if (P.isDress && (spec.sleeves === 'cap' || spec.sleeves === 'short')) {
     const len = spec.sleeves === 'cap' ? 8 : 17;
     for (const s of [-1, 1]) {
-      const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.16 + (spec.sleeves === 'cap' ? 0.25 : 0.1), rings = [];
+      const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.21 + (spec.sleeves === 'cap' ? 0.25 : 0.1), rings = [];
       for (let d = -1; d <= len; d += 1.5) {
         const C = (m.upperArm + (spec.sleeves === 'cap' ? 9 : 6) + d * 0.15) / TAU;
-        rings.push({ x: x0 + s * Math.sin(0.16) * d, y: L.shoulder - 2 - Math.cos(ang) * d, z: -0.5, a: C * 1.12, b: C * 1.18 });
+        rings.push({ x: x0 + s * Math.sin(0.21) * d, y: L.shoulder - 2 - Math.cos(ang) * d, z: -0.5, a: C * 1.12, b: C * 1.18 });
       }
       g.add(new THREE.Mesh(tube(rings, 40), mainMat));
     }
@@ -363,10 +367,10 @@ export class Stage {
     this.texLoader = new THREE.TextureLoader();
     this.texCache = new Map();
     const ro = new ResizeObserver(() => this.resize()); ro.observe(this.el);
-    const loop = () => { this.controls.update(); this.renderer.render(this.scene, this.camera); this.raf = requestAnimationFrame(loop); };
+    const loop = () => { this.controls.update(); if (this.holo && this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); this.raf = requestAnimationFrame(loop); };
     loop();
   }
-  resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); if (this.composer) this.composer.setSize(w, h); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
   // look: 'basic' | 'semi' | 'real'. For 'real', glb is a Blob of her own avatar kept on the device.
   async setBody(m, skin = '#C99A74', hair, look = 'basic', eyes, glb) {
     this.B = bodyModel(m);
@@ -386,9 +390,23 @@ export class Stage {
   // Blue hologram look for the measurements screen
   setHolo(on) {
     this.holo = !!on; this.el.classList.toggle('holo', this.holo);
-    this.ped.visible = !this.holo;
-    this.rimRing.material.color.set(this.holo ? '#38B6FF' : '#b8975a');
-    this.rimRing.material.emissive = new THREE.Color(this.holo ? '#1d6fa8' : '#000000');
+    this.ped.visible = this.rimRing.visible = !this.holo;
+    if (this.holo) {
+      if (!this.holoBg) {
+        const c = document.createElement('canvas'); c.width = 4; c.height = 256; const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 0, 256);
+        g.addColorStop(0, '#252C3D'); g.addColorStop(0.62, '#2B3347'); g.addColorStop(0.8, '#363E55'); g.addColorStop(1, '#2A3044');
+        x.fillStyle = g; x.fillRect(0, 0, 4, 256); this.holoBg = new THREE.CanvasTexture(c); this.holoBg.colorSpace = THREE.SRGBColorSpace;
+      }
+      this.scene.background = this.holoBg;
+      if (!this.composer) {
+        const w = this.el.clientWidth || 600, h = this.el.clientHeight || 800;
+        this.composer = new EffectComposer(this.renderer);
+        this.composer.addPass(new RenderPass(this.scene, this.camera));
+        this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.45, 0.4, 0.5));
+        this.composer.addPass(new OutputPass());
+        this.composer.setSize(w, h);
+      }
+    } else this.scene.background = null;
     this.applyHolo(this.holo);
   }
   applyHolo(on) {
@@ -396,8 +414,8 @@ export class Stage {
     const hm = on ? holoMaterial() : null;
     this.body.traverse(o => {
       if (!o.isMesh) return;
-      if (on) { if (!o.userData.mat) o.userData.mat = o.material; o.material = hm; o.castShadow = false; }
-      else if (o.userData.mat) { o.material = o.userData.mat; delete o.userData.mat; o.castShadow = true; }
+      if (on) { if (!o.userData.mat) o.userData.mat = o.material; o.material = hm; o.castShadow = false; if (o.userData.hair) o.visible = false; }
+      else if (o.userData.mat) { o.material = o.userData.mat; delete o.userData.mat; o.castShadow = true; o.visible = true; }
     });
   }
   async loadGLB(blob, heightCm) {
