@@ -1,0 +1,393 @@
+// 3D avatar built from real measurements + garments generated from a spec.
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const N = 72; // points around each ring
+const TAU = Math.PI * 2;
+const sstep = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// Ramanujan: ellipse half-axes from circumference and depth/width ratio k
+function axesFromC(C, k) { const f = 3 * (1 + k) - Math.sqrt((3 + k) * (1 + 3 * k)); const a = C / (Math.PI * f); return [a, a * k]; }
+function ellipseC(a, b) { return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); }
+
+// Catmull-Rom over keyframes sorted by y
+function sampler(keys, fields) {
+  keys.sort((p, q) => p.y - q.y);
+  return y => {
+    if (y <= keys[0].y) return { ...keys[0], y };
+    if (y >= keys[keys.length - 1].y) return { ...keys[keys.length - 1], y };
+    let i = 0; while (keys[i + 1].y < y) i++;
+    const p0 = keys[Math.max(0, i - 1)], p1 = keys[i], p2 = keys[i + 1], p3 = keys[Math.min(keys.length - 1, i + 2)];
+    const t = (y - p1.y) / (p2.y - p1.y), t2 = t * t, t3 = t2 * t;
+    const o = { y };
+    for (const f of fields) {
+      const m1 = (p2[f] - p0[f]) / 2, m2 = (p3[f] - p1[f]) / 2;
+      o[f] = (2 * t3 - 3 * t2 + 1) * p1[f] + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2[f] + (t3 - t2) * m2;
+    }
+    return o;
+  };
+}
+
+export function bodyModel(m) {
+  const W = m.waistToFloor, BL = m.backLength, H = m.height;
+  const L = {
+    W, crotch: W - Math.max(24, 0.165 * H), hip: W - m.hipDepth, underbust: W + BL * 0.3, bust: W + BL * 0.47,
+    armpit: W + BL * 0.63, shoulder: W + BL * 0.9, neck: W + BL, knee: W - m.waistToKnee, H
+  };
+  const ring = (y, C, k, bp = 0, ex = {}) => { const [a, b] = axesFromC(C, k); return { y, a, b, bp, ...ex }; };
+  const keys = [
+    ring(L.crotch - 3, m.hip * 0.62, 0.8),
+    ring(L.crotch + 1, m.hip * 0.93, 0.74),
+    ring(L.hip, m.hip, 0.72),
+    ring((L.hip + W) / 2, (m.hip + m.waist) / 2 + 1.5, 0.73),
+    ring(W, m.waist, 0.74),
+    ring(L.underbust, m.underbust, 0.7, 0.15),
+    ring(L.bust, Math.max(m.underbust, m.bust - 6), 0.7, 1),
+    ring(L.armpit, m.bust * 0.93, 0.6, 0.25),
+    { y: L.shoulder - 3, a: m.shoulder / 2 - 2.5, b: 8, bp: 0 },
+    { y: L.shoulder, a: m.shoulder / 2 - 3.5, b: 6.2, bp: 0 },
+    { y: L.neck - 1.5, a: m.neck / TAU * 1.35, b: m.neck / TAU * 1.05, bp: 0 },
+    { y: L.neck + 7, a: m.neck / TAU * 0.98, b: m.neck / TAU * 0.98, bp: 0 }
+  ];
+  const torso = sampler(keys, ['a', 'b', 'bp']);
+  const bumpH = Math.max(1.2, (m.bust - m.underbust - 8) * 0.32 + 1.6);
+  const hipA = axesFromC(m.hip, 0.72)[0];
+  const sc = m.hip / 98;
+  const legKeys = [
+    { y: L.crotch + 5, r: m.hip * 0.6 / TAU * 1.0, x: hipA * 0.46 },
+    { y: L.crotch - 14, r: 52 * sc / TAU, x: hipA * 0.4 },
+    { y: L.knee + 4, r: 38 * Math.sqrt(sc) / TAU, x: 8.5 },
+    { y: L.knee - 12, r: 34 * Math.sqrt(sc) / TAU, x: 8 },
+    { y: 12, r: 21 / TAU, x: 7.5 },
+    { y: 7, r: 23 / TAU, x: 7.5 }
+  ];
+  const leg = sampler(legKeys, ['r', 'x']);
+  return { L, torso, leg, bumpH, apex: m.apex, m };
+}
+
+// Body surface point for torso ring at angle t (0 = front, +x = her left)
+function torsoPoint(B, y, t, bridge = false, out = new THREE.Vector3()) {
+  const r = B.torso(y);
+  const x = r.a * Math.sin(t), zz = r.b * Math.cos(t);
+  let z = zz;
+  if (zz > 0 && r.bp > 0.01) {
+    const sig = 5.5, ha = B.apex / 2;
+    const g = bridge ? Math.exp(-Math.pow(Math.max(0, Math.abs(x) - ha), 2) / (2 * sig * sig))
+      : Math.exp(-Math.pow(Math.abs(x) - ha, 2) / (2 * sig * sig));
+    z += B.bumpH * r.bp * g * Math.min(1, zz / (r.b * 0.5));
+  }
+  return out.set(x, y, z);
+}
+
+function gridGeometry(rows, cols, fn, uvfn) {
+  const pos = new Float32Array(rows * (cols + 1) * 3), uv = new Float32Array(rows * (cols + 1) * 2);
+  const v = new THREE.Vector3();
+  let p = 0, q = 0;
+  for (let i = 0; i < rows; i++) for (let j = 0; j <= cols; j++) {
+    fn(i, j % cols, v); pos[p++] = v.x; pos[p++] = v.y; pos[p++] = v.z;
+    const w = uvfn ? uvfn(i, j, v) : [j / cols, i / (rows - 1)]; uv[q++] = w[0]; uv[q++] = w[1];
+  }
+  const idx = [];
+  for (let i = 0; i < rows - 1; i++) for (let j = 0; j < cols; j++) {
+    const a = i * (cols + 1) + j, b = a + 1, c = a + cols + 1, d = c + 1;
+    idx.push(a, c, b, b, c, d);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals();
+  return g;
+}
+
+function tube(rings, cols = 40) { // rings: [{x,y,z,a,b}]
+  return gridGeometry(rings.length, cols, (i, j, v) => {
+    const r = rings[i], t = Math.PI + j / cols * TAU; v.set(r.x + r.a * Math.sin(t), r.y, r.z + r.b * Math.cos(t));
+  });
+}
+
+export function buildBody(B, skin) {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.62, metalness: 0.0 });
+  const { L } = B;
+  const y0 = L.crotch - 3, y1 = L.neck + 7, rows = Math.ceil((y1 - y0) / 1.2);
+  const torso = gridGeometry(rows, N, (i, j, v) => torsoPoint(B, y0 + (y1 - y0) * i / (rows - 1), (Math.PI + j / N * TAU), false, v));
+  g.add(new THREE.Mesh(torso, mat));
+  // bottom cap
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, TAU, Math.PI / 2, Math.PI / 2), mat);
+  const r0 = B.torso(y0); cap.scale.set(r0.a, 4, r0.b); cap.position.y = y0; g.add(cap);
+  // legs
+  for (const s of [-1, 1]) {
+    const rings = [];
+    for (let y = L.crotch + 5; y >= 7; y -= 2) { const l = B.leg(y); rings.push({ x: s * l.x, y, z: 0, a: l.r, b: l.r * 1.05 }); }
+    g.add(new THREE.Mesh(tube(rings), mat));
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), mat);
+    foot.scale.set(4.2, 3.2, 11); foot.position.set(s * 7.5, 4, 4); g.add(foot);
+  }
+  // arms (slight A-pose)
+  const m = B.m, sh = L.shoulder, lenU = 0.19 * m.height, lenF = 0.16 * m.height;
+  for (const s of [-1, 1]) {
+    const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.16, rings = [];
+    const prof = [[0, m.upperArm * 1.12], [0.25, m.upperArm], [0.5, m.upperArm * 0.95], [0.53, m.upperArm * 0.82], [0.75, m.upperArm * 0.8], [1, 15.5]];
+    const at = f => { for (let k = 1; k < prof.length; k++) if (f <= prof[k][0]) { const [fa, ca] = prof[k - 1], [fb, cb] = prof[k]; return ca + (cb - ca) * (f - fa) / (fb - fa); } return 15.5; };
+    const total = lenU + lenF;
+    for (let d = 0; d <= total; d += 2) {
+      const f = d / total, C = at(f) / TAU;
+      rings.push({ x: x0 + s * Math.sin(ang) * d, y: sh - 2 - Math.cos(ang) * d, z: -0.5, a: C, b: C * 1.05 });
+    }
+    rings[0].a *= 0.9;
+    const arm = new THREE.Mesh(tube(rings), mat); g.add(arm);
+    const top = new THREE.Mesh(new THREE.SphereGeometry(m.upperArm * 1.12 / TAU, 24, 16), mat); top.position.set(x0, sh - 2, -0.5); g.add(top);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16), mat);
+    const e = rings[rings.length - 1]; hand.scale.set(2.2, 9, 4.5); hand.position.set(e.x + s * 0.8, e.y - 8, e.z); g.add(hand);
+  }
+  // head
+  const head = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), mat);
+  head.scale.set(7.6, 11, 9.4); head.position.set(0, L.neck + 7 + 9, 0.6); g.add(head);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+// ---------- Garments ----------
+function legEnvelope(B, y) { const l = B.leg(y); return { a: l.x + l.r + 0.5, b: l.r + 1.2 }; }
+
+function bodyRingAt(B, y) {
+  if (y >= B.L.crotch + 1) { const r = B.torso(y); return { a: r.a, b: r.b }; }
+  const t = B.torso(B.L.crotch + 1), e = legEnvelope(B, y), k = sstep(B.L.crotch - 10, B.L.crotch + 1, y);
+  return { a: e.a + (t.a - e.a) * k, b: e.b + (t.b - e.b) * k };
+}
+
+export function garmentLevels(spec, B) {
+  const { L, m } = B;
+  const waistY = spec.type === 'dress' && spec.waistline === 'empire' ? L.underbust : L.W;
+  const hemY = Math.max(2, L.W - spec.length);
+  return { waistY, hemY };
+}
+
+// Fabric circumference at depth d below the skirt seam (cm)
+function skirtFabricC(spec, B, d, waistC) {
+  const m = B.m, hipC = m.hip + 4, hd = Math.max(8, m.hipDepth - (B.L.W - garmentLevels(spec, B).waistY));
+  switch (spec.skirtStyle) {
+    case 'pencil': return d < hd ? waistC + (hipC - waistC) * Math.sin(Math.PI / 2 * d / hd) : hipC - Math.min(6, (d - hd) * 0.12);
+    case 'straight': return d < hd ? waistC + (hipC - waistC) * Math.sin(Math.PI / 2 * d / hd) : hipC;
+    case 'aline': return (d < hd ? waistC + (hipC - waistC) * Math.sin(Math.PI / 2 * d / hd) : hipC) + Math.max(0, d - 4) * 0.75;
+    case 'gathered': return Math.max(hipC * 1.8, waistC * 2);
+    case 'half': return Math.PI * (waistC / Math.PI + d);
+    case 'circle': return TAU * (waistC / TAU + d);
+  }
+  return hipC;
+}
+const SPREAD = { pencil: 0, straight: 0, aline: 0.8, gathered: 1.1, half: 1.6, circle: 2.3 };
+const FOLDS = { pencil: 0, straight: 0, aline: 6, gathered: 26, half: 9, circle: 12 };
+
+function makeProfile(spec, B) {
+  const { waistY, hemY } = garmentLevels(spec, B);
+  const isDress = spec.type === 'dress';
+  const shift = isDress && spec.waistline === 'none';
+  const style = shift ? 'straight' : spec.skirtStyle;
+  const sk = { ...spec, skirtStyle: style };
+  const wr = bodyRingAt(B, waistY);
+  const waistC = ellipseC(wr.a, wr.b) + (spec.closure === 'elastic' || spec.closure === 'shirring' ? 1.5 : spec.waistEase) + (shift ? 10 : 0);
+  // returns ring params at y for the skirt part
+  const skirtAt = y => {
+    const d = waistY - y, br = bodyRingAt(B, y), bodyC = ellipseC(br.a, br.b);
+    const Cf = Math.max(skirtFabricC(sk, B, d, waistC), bodyC + 2);
+    let Cv = Cf;
+    if (SPREAD[style] > 0 && style !== 'aline') Cv = Math.max(bodyC + 2.5, Math.min(Cf, waistC + d * SPREAD[style] * (style === 'gathered' ? (d < 6 ? 2.5 : 1) : 1)));
+    if (style === 'aline') Cv = Math.max(bodyC + 2, Cf * 0.97);
+    const ex = Math.max(0, Cf - Cv), k = br.b / br.a;
+    const [a, b] = axesFromC(Cv, Math.min(0.92, Math.max(k, 0.6 + Math.min(0.3, d / 120))));
+    const n = FOLDS[style], r0 = Cv / TAU;
+    let A = n ? Math.min(r0 * 0.3, (r0 / n) * 2 * Math.sqrt(ex / Cv)) : 0;
+    if (style === 'gathered') A *= 0.35 + 0.65 * sstep(0, 14, d);
+    else A *= sstep(0, 10, d);
+    return { a, b, A, n, C: Cv };
+  };
+  return { waistY, hemY, skirtAt, isDress, style };
+}
+
+function necklineCut(spec, B, t) {
+  const c = Math.cos(t), s = Math.sin(t);
+  if (c <= 0) return 2.5 * Math.pow(-c, 0.5) + 1; // back neck
+  const dep = spec.neckDepth;
+  if (spec.neckline === 'v') return 1.5 + dep * Math.max(0, 1 - Math.abs(t) / 0.75);
+  if (spec.neckline === 'square') return 1.5 + dep * (1 - sstep(0.45, 0.62, Math.abs(t)));
+  return 1.5 + dep * Math.pow(c, 3);
+}
+
+export function buildGarment(spec, B, texture, opts = {}) {
+  const g = new THREE.Group();
+  const P = makeProfile(spec, B), { L, m } = B;
+  const scale = spec.scale || 25;
+  const mainMat = new THREE.MeshStandardMaterial({ color: texture ? 0xffffff : spec.color, map: texture || null, roughness: 0.85, side: THREE.DoubleSide });
+  const yTopGlobal = P.isDress ? L.neck - 1.2 : L.W + 3.2;
+  const yBot = P.hemY;
+  const rows = Math.max(12, Math.ceil((yTopGlobal - yBot) / 1.1));
+  const off = 0.45;
+  const v2 = new THREE.Vector3();
+  const strapC = m.shoulder / 2 * 0.52;
+
+  const topFor = t => {
+    if (!P.isDress) return yTopGlobal;
+    let top = L.neck - 1.2 - necklineCut(spec, B, t);
+    const xs = Math.abs((m.shoulder / 2 - 3) * Math.sin(t)); // x on shoulder line
+    const front = Math.cos(t) > 0;
+    if (spec.sleeves === 'straps') {
+      const inStrap = 1 - sstep(1.6, 2.4, Math.abs(xs - strapC));
+      const bodiceTop = front ? L.bust + 7 : L.armpit - 3;
+      top = Math.min(top, bodiceTop + (top - bodiceTop) * inStrap);
+    } else if (spec.sleeves === 'sleeveless') {
+      const k = sstep(m.shoulder / 2 - 7, m.shoulder / 2 - 4.5, xs);
+      top = top + (L.armpit - 1.5 - top) * k;
+    }
+    return top;
+  };
+
+  const pointAt = (y, t, v) => {
+    if (y >= P.waistY - 0.01 && P.isDress) {
+      torsoPoint(B, y, t, true, v);
+      const r = B.torso(y), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz);
+      const e = off + (spec.closure === 'shirring' ? 0.1 : 0.35);
+      v.x += nx / nl * e; v.z += nz / nl * e; return v;
+    }
+    if (!P.isDress && y > P.waistY) { // waistband region on skirts
+      torsoPoint(B, y, t, false, v); const r = B.torso(y), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz);
+      v.x += nx / nl * (off + 0.3); v.z += nz / nl * (off + 0.3); return v;
+    }
+    const s = P.skirtAt(y);
+    const ph = s.n ? s.n * t + Math.PI / 2 : 0;
+    const rr = s.A * Math.sin(ph);
+    const x = s.a * Math.sin(t), z = s.b * Math.cos(t);
+    const nx = Math.sin(t) / s.a, nz = Math.cos(t) / s.b, nl = Math.hypot(nx, nz);
+    // ensure skirt never cuts into the body at the waist
+    v.set(x + nx / nl * (rr + off), y, z + nz / nl * (rr + off));
+    return v;
+  };
+
+  const uvAt = (y, t) => { const s = y < P.waistY ? P.skirtAt(y) : null; const C = s ? s.C : 80; return [t / TAU * C / scale, y / scale]; };
+  const main = gridGeometry(rows, N * 2, (i, j, v) => {
+    const t = (Math.PI + j / (N * 2) * TAU), top = topFor(t), y = yBot + (top - yBot) * i / (rows - 1);
+    return pointAt(y, t, v);
+  }, (i, j) => { const t = (Math.PI + j / (N * 2) * TAU), top = topFor(t), y = yBot + (top - yBot) * i / (rows - 1); return uvAt(y, t); });
+  g.add(new THREE.Mesh(main, mainMat));
+
+  // sleeves
+  if (P.isDress && (spec.sleeves === 'cap' || spec.sleeves === 'short')) {
+    const len = spec.sleeves === 'cap' ? 8 : 17;
+    for (const s of [-1, 1]) {
+      const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.16 + (spec.sleeves === 'cap' ? 0.25 : 0.1), rings = [];
+      for (let d = -1; d <= len; d += 1.5) {
+        const C = (m.upperArm + (spec.sleeves === 'cap' ? 9 : 6) + d * 0.15) / TAU;
+        rings.push({ x: x0 + s * Math.sin(0.16) * d, y: L.shoulder - 2 - Math.cos(ang) * d, z: -0.5, a: C * 1.12, b: C * 1.18 });
+      }
+      g.add(new THREE.Mesh(tube(rings, 40), mainMat));
+    }
+  }
+
+  // contrast hem band
+  if (spec.band && spec.band.on) {
+    const bm = new THREE.MeshStandardMaterial({ color: spec.band.color, roughness: 0.7, side: THREE.DoubleSide });
+    const h = Math.min(spec.band.width, (yTopGlobal - yBot) * 0.4), br = Math.max(3, Math.ceil(h / 0.8));
+    g.add(new THREE.Mesh(gridGeometry(br, N * 2, (i, j, v) => { const t = (Math.PI + j / (N * 2) * TAU); const y = yBot + h * i / (br - 1); pointAt(y, t, v); const s = P.skirtAt(y); v.x *= 1 + 0.25 / s.a; v.z *= 1 + 0.25 / s.b; return v; }), bm));
+  }
+  // waistband (skirts) or belt
+  const beltOn = spec.belt && spec.belt.on;
+  if (beltOn || (!P.isDress && spec.closure !== 'elastic')) {
+    const col = beltOn ? spec.belt.color : null;
+    const bm = new THREE.MeshStandardMaterial({ color: col || (texture ? 0xffffff : spec.color), map: col ? null : texture, roughness: 0.75, side: THREE.DoubleSide });
+    const y0 = P.waistY - (beltOn ? 2 : 0.6), y1 = P.waistY + (beltOn ? 2.5 : 3.4), br = 6, e = beltOn ? 1.2 : 0.95;
+    g.add(new THREE.Mesh(gridGeometry(br, N, (i, j, v) => {
+      const t = (Math.PI + j / N * TAU), y = y0 + (y1 - y0) * i / (br - 1);
+      torsoPoint(B, Math.max(y, P.waistY), t, P.isDress, v); v.y = y;
+      const r = B.torso(P.waistY), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz);
+      v.x += nx / nl * e; v.z += nz / nl * e; return v;
+    }), bm));
+  }
+  if (!P.isDress && spec.closure === 'elastic') { // ruched elastic waist
+    const bm = mainMat, y0 = P.waistY - 0.5, y1 = P.waistY + 3.2, br = 5;
+    g.add(new THREE.Mesh(gridGeometry(br, N * 2, (i, j, v) => {
+      const t = (Math.PI + j / (N * 2) * TAU), y = y0 + (y1 - y0) * i / (br - 1);
+      torsoPoint(B, P.waistY, t, false, v); v.y = y;
+      const r = B.torso(P.waistY), nx = Math.sin(t) / r.a, nz = Math.cos(t) / r.b, nl = Math.hypot(nx, nz), e = 1 + 0.35 * Math.sin(t * 40);
+      v.x += nx / nl * e; v.z += nz / nl * e; return v;
+    }), bm));
+  }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+// ---------- Stage ----------
+export class Stage {
+  constructor() {
+    this.el = document.createElement('div');
+    this.el.className = 'stage-wrap';
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    this.el.appendChild(this.renderer.domElement);
+    this.scene = new THREE.Scene();
+    this.camera = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
+    this.camera.position.set(0.9, 1.1, 4.8);
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, minDistance: 0.6, maxDistance: 7, enablePan: true, maxPolarAngle: Math.PI * 0.62, autoRotateSpeed: 1.6 });
+    this.controls.target.set(0, 0.95, 0);
+    const hemi = new THREE.HemisphereLight(0xfff6ee, 0xd9c2b4, 1.25); this.scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 4, 3); key.castShadow = true;
+    key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -1, right: 1, top: 2.2, bottom: -0.2, near: 0.5, far: 10 }); key.shadow.bias = -0.0005;
+    this.scene.add(key);
+    const rim = new THREE.DirectionalLight(0xffe3d6, 0.7); rim.position.set(-3, 2.5, -2); this.scene.add(rim);
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.53, 0.04, 96), new THREE.MeshStandardMaterial({ color: 0xf6ede4, roughness: 0.9 }));
+    ped.position.y = -0.02; ped.receiveShadow = true; this.scene.add(ped);
+    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.515, 0.006, 12, 160), new THREE.MeshStandardMaterial({ color: 0xb8975a, metalness: 0.8, roughness: 0.3 }));
+    rimRing.rotation.x = Math.PI / 2; rimRing.position.y = 0.0; this.scene.add(rimRing);
+    this.root = new THREE.Group(); this.root.scale.setScalar(0.01); this.scene.add(this.root);
+    this.texLoader = new THREE.TextureLoader();
+    this.texCache = new Map();
+    const ro = new ResizeObserver(() => this.resize()); ro.observe(this.el);
+    const loop = () => { this.controls.update(); this.renderer.render(this.scene, this.camera); this.raf = requestAnimationFrame(loop); };
+    loop();
+  }
+  resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
+  setBody(m, skin = '#E8C4A8') {
+    this.B = bodyModel(m);
+    if (this.body) { this.root.remove(this.body); dispose(this.body); }
+    this.body = buildBody(this.B, skin); this.root.add(this.body);
+    this.controls.target.set(0, m.height * 0.0052, 0);
+  }
+  texture(url) {
+    if (!url) return Promise.resolve(null);
+    if (this.texCache.has(url)) return Promise.resolve(this.texCache.get(url));
+    return new Promise(res => this.texLoader.load(url, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; this.texCache.set(url, t); res(t); }, undefined, () => res(null)));
+  }
+  async setGarment(spec, fabricUrl) {
+    const tex = await this.texture(fabricUrl);
+    if (this.garment) { this.root.remove(this.garment); dispose(this.garment, true); }
+    this.garment = spec ? buildGarment(spec, this.B, tex) : null;
+    if (this.garment) this.root.add(this.garment);
+  }
+  view(which) {
+    const H = this.B ? this.B.m.height : 160, c = this.controls;
+    const presets = { full: [0, H * 0.0055, 4.8], top: [0, H * 0.0072, 1.8], skirt: [0, H * 0.0045, 2.4], back: [0, H * 0.0058, -4.2] };
+    const [x, ty, z] = presets[which] || presets.full;
+    c.target.set(0, ty, 0); this.camera.position.set(x + (which === 'back' ? 0 : 0.6), ty + 0.25, z);
+  }
+  zoom(f) { const c = this.controls, d = this.camera.position.clone().sub(c.target).multiplyScalar(f); if (d.length() > c.minDistance && d.length() < c.maxDistance) this.camera.position.copy(c.target).add(d); }
+  spin(on) { this.controls.autoRotate = on ?? !this.controls.autoRotate; return this.controls.autoRotate; }
+  snapshot(w = 600, h = 800) {
+    const r = this.renderer, oldSize = r.getSize(new THREE.Vector2()), oldAspect = this.camera.aspect, pos = this.camera.position.clone(), tg = this.controls.target.clone();
+    this.view('full'); this.camera.position.multiplyScalar(0.82); this.camera.position.y += 0.12;
+    r.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    r.render(this.scene, this.camera);
+    const url = r.domElement.toDataURL('image/png');
+    r.setSize(oldSize.x, oldSize.y, false); this.camera.aspect = oldAspect; this.camera.updateProjectionMatrix();
+    this.camera.position.copy(pos); this.controls.target.copy(tg);
+    return url;
+  }
+}
+
+function dispose(obj, keepTex) {
+  obj.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (!keepTex && o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+}

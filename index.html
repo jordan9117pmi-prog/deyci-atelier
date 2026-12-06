@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Deyci Atelier</title>
+<meta name="theme-color" content="#F7F1EA">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Atelier">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Jost:wght@300;400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="#/designs"><span class="mono">D</span><span class="brand-text">Deyci <em>Atelier</em></span></a>
+  <div class="top-actions">
+    <button class="pill" id="langBtn" aria-label="Language">ES</button>
+    <a class="icon-btn" href="#/settings" aria-label="Settings" data-i18n-title="settings">⚙</a>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <a href="#/designs" data-tab="designs"><span class="ti">✦</span><span data-i18n="nav_designs">Designs</span></a>
+  <a href="#/fabrics" data-tab="fabrics"><span class="ti">❖</span><span data-i18n="nav_fabrics">Fabrics</span></a>
+  <a href="#/base" data-tab="base"><span class="ti">◫</span><span data-i18n="nav_base">Base</span></a>
+  <a href="#/closet" data-tab="closet"><span class="ti">♡</span><span data-i18n="nav_closet">Closet</span></a>
+  <a href="#/me" data-tab="me"><span class="ti">◯</span><span data-i18n="nav_me">Me</span></a>
+</nav>
+<main id="view"></main>
+<div id="stageHome" hidden></div>
+<div id="toast" class="toast" role="status"></div>
+<dialog id="modal"><form method="dialog" id="modalBody"></form></dialog>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

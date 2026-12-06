@@ -1,0 +1,3 @@
+{ "name": "Deyci Atelier", "short_name": "Atelier", "start_url": "./#/designs", "display": "standalone",
+  "background_color": "#F7F1EA", "theme_color": "#F7F1EA",
+  "icons": [ { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }, { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" } ] }
