@@ -10,10 +10,11 @@ def wsum(bones, side):
     return d
 armb = ['upperarm01','upperarm02','lowerarm01','lowerarm02','wrist','metacarpal1','metacarpal2','metacarpal3','metacarpal4'] + [f'finger{a}-{b}' for a in range(1,6) for b in range(1,4)]
 legb = ['upperleg01','upperleg02','lowerleg01','lowerleg02','foot'] + [f'toe{a}-{b}' for a in range(1,6) for b in range(1,4)]
-part = [0] * len(pos)
+part = [0] * len(pos); aw = [0] * len(pos)
 for side, (pa, pl) in (('L', (1, 3)), ('R', (2, 4))):
     wa, wl = wsum(armb, side), wsum(legb, side)
     for o, n in remap.items():
+        if wa.get(o, 0) > 0: aw[n] = max(aw[n], min(255, round(wa[o] * 255)))
         if wa.get(o, 0) >= 0.5: part[n] = pa
         elif wl.get(o, 0) >= 0.5: part[n] = pl
 print('parts', [part.count(k) for k in range(5)])
@@ -50,11 +51,11 @@ bust = max((p[2], p[1]) for k, p in enumerate(pos) if part[k] == 0 and 0.66 < p[
 L = { 'crotch': crotch, 'waist': waist, 'hip': hip, 'bust': bust, 'neck': J['neck'][1], 'knee': J['l-knee'][1], 'ankle': J['l-ankle'][1], 'shoulder': J['l-shoulder'][1] }
 print({k: round(v, 3) for k, v in L.items()})
 hdr = json.dumps({ 'n': len(pos), 't': len(tris) // 3, 'L': L, 'joints': {k: J[k] for k in ['l-shoulder','r-shoulder','l-elbow','l-hand','l-knee','r-knee','l-ankle','l-upper-leg','r-upper-leg','neck','head']},
-  'license': 'Base mesh, targets and weights: MakeHuman (makehumancommunity.org), CC0 1.0' }).encode()
+  'aw': True, 'license': 'Base mesh, targets and weights: MakeHuman (makehumancommunity.org), CC0 1.0' }).encode()
 hdr += b' ' * ((4 - len(hdr) % 4) % 4)
 out = open(sys.argv[3] if len(sys.argv) > 3 else '/tmp/mh/body.bin', 'wb')
 out.write(struct.pack('<I', len(hdr))); out.write(hdr)
 out.write(struct.pack(f'<{len(pos)*3}f', *[x for p in pos for x in p]))
 out.write(struct.pack(f'<{len(tris)}H', *tris))
-out.write(bytes(part))
+out.write(bytes(part)); out.write(bytes(aw))
 out.close()

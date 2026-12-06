@@ -402,7 +402,7 @@ export class Stage {
   }
   // Blue hologram look for the measurements screen
   setHolo(on) {
-    this.holo = !!on; this.el.classList.toggle('holo', this.holo);
+    const was = this.holo; this.holo = !!on; this.el.classList.toggle('holo', this.holo); if (was !== this.holo && this.B) this.view('full');
     this.ped.visible = this.rimRing.visible = !this.holo;
     if (this.holo) {
       if (!this.holoBg) {
@@ -461,7 +461,8 @@ export class Stage {
     const H = this.B ? this.B.m.height : 160, c = this.controls;
     const presets = { face: [0, (H - 13) * 0.01, 0.9], full: [0, H * 0.0055, 4.8], top: [0, H * 0.0072, 1.8], skirt: [0, H * 0.0045, 2.4], back: [0, H * 0.0058, -4.2] };
     const [x, ty, z] = presets[which] || presets.full;
-    c.target.set(0, ty, 0); this.camera.position.set(x + (which === 'back' ? 0 : which === 'face' ? 0.12 : 0.6), ty + (which === 'face' ? 0.02 : 0.25), z);
+    const side = which === 'back' ? 0 : which === 'face' ? 0.12 : (this.holo ? 0.85 : 0.6); // hologram: body turned a little, like a fashion scan
+    c.target.set(0, ty, 0); this.camera.position.set(x + side, ty + (which === 'face' ? 0.02 : 0.25), z);
   }
   zoom(f) { const c = this.controls, d = this.camera.position.clone().sub(c.target).multiplyScalar(f); if (d.length() > c.minDistance && d.length() < c.maxDistance) this.camera.position.copy(c.target).add(d); }
   spin(on) { this.controls.autoRotate = on ?? !this.controls.autoRotate; return this.controls.autoRotate; }

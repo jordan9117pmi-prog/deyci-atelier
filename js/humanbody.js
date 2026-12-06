@@ -13,8 +13,9 @@ export async function loadBase() {
   let o = 4 + hl;
   const pos = new Float32Array(buf, o, hdr.n * 3); o += hdr.n * 12;
   const idx = new Uint16Array(buf, o, hdr.t * 3); o += hdr.t * 6;
-  const part = new Uint8Array(buf, o, hdr.n);
-  base = { ...hdr, pos, idx, part };
+  const part = new Uint8Array(buf, o, hdr.n); o += hdr.n;
+  const aw = hdr.aw ? new Uint8Array(buf, o, hdr.n) : null;
+  base = { ...hdr, pos, idx, part, aw };
   return base;
 }
 
@@ -53,6 +54,41 @@ function slice(P, idx, part, y, ok) {
 }
 const TORSO = k => k === 0 || k === 3 || k === 4, LLEG = k => k === 3;
 
+// Let the arms hang close to the body with a small gap at the hips and thighs, whatever her girths
+function hangArms(P, bs, n, shY, shX, yMax, H) {
+  for (const sgn of [1, -1]) {
+    // natural arm length: fingertips hang at about 38.5 % of her height
+    let minY = Infinity; for (let i = 0; i < n; i++) if (bs.aw[i] > 200 && P[i * 3] * sgn > 0 && P[i * 3 + 1] < minY) minY = P[i * 3 + 1];
+    const hand = [0, 0, 0]; let hc = 0;
+    for (let i = 0; i < n; i++) if (bs.aw[i] > 200 && P[i * 3] * sgn > 0 && P[i * 3 + 1] < minY + 8) { hand[0] += P[i * 3]; hand[1] += P[i * 3 + 1]; hand[2] += P[i * 3 + 2]; hc++; }
+    if (hc) {
+      const S = [sgn * shX, shY, hand[2] / hc - 4], u = [hand[0] / hc - S[0], hand[1] / hc - S[1], hand[2] / hc - S[2]], ul = Math.hypot(...u); u.forEach((v, k) => u[k] = v / ul);
+      const k = Math.min(1.3, Math.max(1, (shY - 0.385 * H) / (shY - minY)));
+      for (let i = 0; i < n; i++) {
+        const w = bs.aw[i] / 255; if (!w || P[i * 3] * sgn <= 0) continue;
+        const t = (P[i * 3] - S[0]) * u[0] + (P[i * 3 + 1] - S[1]) * u[1] + (P[i * 3 + 2] - S[2]) * u[2]; if (t <= 0) continue;
+        for (let c = 0; c < 3; c++) P[i * 3 + c] += w * (k - 1) * t * u[c];
+      }
+    }
+    const outer = new Map(), inner = new Map();
+    for (let i = 0; i < n; i++) {
+      const x = P[i * 3] * sgn, y = Math.round(P[i * 3 + 1]); if (x <= 0 || y > yMax) continue;
+      const w = bs.aw[i];
+      if (w === 0 && bs.part[i] !== 1 && bs.part[i] !== 2) { if (!(outer.get(y) >= x)) outer.set(y, x); }
+      else if (w > 200) { if (!(inner.get(y) <= x)) inner.set(y, x); }
+    }
+    let phi = -0.15;
+    for (const [y, xi] of inner) { const xo = outer.get(y); if (xo === undefined) continue; const d = shY - y; if (d < 10) continue; phi = Math.max(phi, (2.2 - (xi - xo)) / d); }
+    phi = Math.min(phi, 0.14);
+    const c = Math.cos(-sgn * phi), s = Math.sin(-sgn * phi), px = sgn * shX;
+    for (let i = 0; i < n; i++) {
+      const w = bs.aw[i] / 255; if (!w || P[i * 3] * sgn <= 0) continue;
+      const x = P[i * 3] - px, y = P[i * 3 + 1] - shY;
+      P[i * 3] += w * (x * c + y * s - x); P[i * 3 + 1] += w * (-x * s + y * c - y);
+    }
+  }
+}
+
 // Returns { geometry, rings, top }. B = bodyModel(m): landmarks in cm.
 export function shapeBody(bs, B) {
   const { m, L } = B, H = m.height, n = bs.n, b = bs.L, P = new Float32Array(bs.pos.length);
@@ -87,12 +123,10 @@ export function shapeBody(bs, B) {
       else { const [f, cz] = interp(torsoK, y); x *= f; z = cz + (z - cz) * f; }
     } else if (k === 0) {
       const [f, cz] = interp(torsoK, y); x *= f; z = cz + (z - cz) * f;
-    } else {
-      // arms follow the torso width under the shoulder so hands do not sink into the hips
-      const [f] = interp(torsoK, Math.max(y, L.W)); const sh = bs.joints['l-shoulder'][0] * H; x += Math.sign(x) * sh * (f - 1) * 0.6;
     }
     P[i * 3] = x; P[i * 3 + 2] = z;
   }
+  if (bs.aw) hangArms(P, bs, n, mapY(bs.joints["l-shoulder"][1]), jx * fs, L.W - 2, H);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(P, 3));
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(bs.idx), 1));

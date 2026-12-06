@@ -67,8 +67,6 @@ export function ribbons(B, A = null, R = null) {
     out.push({ key: 'thigh', label: 'Thigh', kind: 'C', c: [th.x, L.crotch - 4, 0], a: m.thigh / TAU * 1.05, b: m.thigh / TAU * 1.05, C: m.thigh });
     out.push({ key: 'calf', label: 'Calf', kind: 'C', c: [ca.x, cy, 0], a: m.calf / TAU * 1.08, b: m.calf / TAU * 1.08, C: m.calf });
   }
-  const top = (A && A.top) || m.height;
-  out.push({ key: 'height', label: 'Height', kind: 'H', datum: true, c: [0, top, 0], top, C: m.height, vSign: 1 });
   return out;
 }
 
