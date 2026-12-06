@@ -11,8 +11,16 @@ export function holoMaterial() {
   return new THREE.ShaderMaterial({
     transparent: true, depthWrite: true, side: THREE.FrontSide,
     uniforms: { uFill: { value: new THREE.Color('#0B5FA5') }, uLine: { value: new THREE.Color('#3EB8F5') }, uLines: { value: 85.0 } },
-    vertexShader: `varying vec3 vN; varying vec3 vW; varying vec3 vV;
-      void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal);
+    vertexShader: `#include <common>
+      #include <skinning_pars_vertex>
+      varying vec3 vN; varying vec3 vW; varying vec3 vV;
+      void main(){
+        #include <beginnormal_vertex>
+        #include <skinbase_vertex>
+        #include <skinnormal_vertex>
+        #include <begin_vertex>
+        #include <skinning_vertex>
+        vec4 w = modelMatrix * vec4(transformed, 1.0); vW = w.xyz; vN = normalize(mat3(modelMatrix) * objectNormal);
         vV = normalize(cameraPosition - w.xyz); gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform vec3 uFill; uniform vec3 uLine; uniform float uLines; varying vec3 vN; varying vec3 vW; varying vec3 vV;
       void main(){
@@ -38,7 +46,7 @@ function arm(m, B, s, f) {
   const sh = B.L.shoulder, total = m.armLength, ang = 0.21, x0 = s * (m.shoulder / 2 - 2.6), d = total * f;
   return [x0 + s * Math.sin(ang) * d, sh - 2.5 - Math.cos(ang) * d, -0.8];
 }
-export function ribbons(B) {
+export function ribbons(B, A = null) {
   const { L, m } = B, out = [];
   const torsoRing = (key, label, y, C, extra = {}) => {
     const r = B.torso(y), k = C / ellipseC(r.a, r.b) * 1.02;
@@ -50,13 +58,13 @@ export function ribbons(B) {
   torsoRing('hip', 'Hip', L.hip, m.hip, { vKey: 'hipDepth', vSign: -1 });
   const nr = m.neck / TAU * 1.06;
   out.push({ key: 'neck', label: 'Neck', kind: 'C', c: [0, L.neck + 1, -0.2], a: nr, b: nr * 0.95, C: m.neck });
-  const bi = arm(m, B, 1, 0.22), wr = arm(m, B, 1, 0.97);
+  const bi = (A && A.bicep) || arm(m, B, 1, 0.22), wr = (A && A.wrist) || arm(m, B, 1, 0.97);
   out.push({ key: 'upperArm', label: 'Bicep', kind: 'C', c: bi, a: m.upperArm / TAU * 1.08, b: m.upperArm / TAU * 1.08, C: m.upperArm, tilt: 0.21 });
   out.push({ key: 'wrist', label: 'Wrist', kind: 'C', c: wr, a: m.wrist / TAU * 1.12, b: m.wrist / TAU * 1.12, C: m.wrist, tilt: 0.21, vKey: 'armLength', vSign: -1 });
   const lk = B.leg(L.knee), la = B.leg(13);
-  out.push({ key: 'waistToKnee', label: 'Waist to knee', kind: 'H', c: [lk.x, L.knee, 0], a: lk.r * 1.25, b: lk.r * 1.2, C: m.waistToKnee, vSign: -1 });
-  out.push({ key: 'ankle', label: 'Ankle', kind: 'C', c: [la.x, 13, 0], a: m.ankle / TAU * 1.12, b: m.ankle / TAU * 1.12, C: m.ankle, vKey: 'pantLength', vSign: -1 });
-  out.push({ key: 'height', label: 'Height', kind: 'H', c: [0, m.height + 0.5, 0.5], a: 9, b: 9, C: m.height, vSign: 1, flat: true });
+  out.push({ key: 'waistToKnee', label: 'Waist to knee', kind: 'H', c: (A && A.knee) || [lk.x, L.knee, 0], a: lk.r * 1.25, b: lk.r * 1.2, C: m.waistToKnee, vSign: -1 });
+  out.push({ key: 'ankle', label: 'Ankle', kind: 'C', c: (A && A.ankle) || [la.x, 13, 0], a: m.ankle / TAU * 1.12, b: m.ankle / TAU * 1.12, C: m.ankle, vKey: 'pantLength', vSign: -1 });
+  out.push({ key: 'height', label: 'Height', kind: 'H', c: [0, (A && A.top ? A.top : m.height) + 0.5, 0.5], a: 9, b: 9, C: m.height, vSign: 1, flat: true });
   out.push({ key: 'shoulder', label: 'Cross shoulder', kind: 'W', c: [0, L.shoulder + 0.5, -1], half: m.shoulder / 2, C: m.shoulder });
   return out;
 }
@@ -105,7 +113,7 @@ export class MeasureTool {
     this.pending = false; this.clear();
     const red = new THREE.MeshBasicMaterial({ color: '#E8323F', transparent: true, opacity: 0.95, depthTest: false });
     const ghost = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-    for (const r of ribbons(B)) {
+    for (const r of ribbons(B, this.s.anchors)) {
       const vis = new THREE.Mesh(ribbonGeometry(r, 0.45), red.clone()), hit = new THREE.Mesh(ribbonGeometry(r, 2.4), ghost);
       for (const o of [vis, hit]) { o.position.set(...r.c); if (r.tilt) o.rotation.z = r.tilt; }
       vis.renderOrder = 10; hit.userData.r = r;

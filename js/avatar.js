@@ -5,6 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildHuman } from './body.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { holoMaterial } from './measure.js';
+import { loadAvatarGLB, buildAvatarFromGLB } from './glbavatar.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -376,12 +377,13 @@ export class Stage {
     this.B = bodyModel(m);
     const token = (this._tok = (this._tok || 0) + 1);
     let obj;
+    this.anchors = null;
     if (look === 'real' && glb) {
-      try { obj = await this.loadGLB(glb, m.height); } catch (e) { console.warn(e); obj = null; }
+      try { const c = await loadAvatarGLB(glb); if (token !== this._tok) return; const r = buildAvatarFromGLB(c, this.B); obj = r.group; obj.userData.keep = true; this.anchors = r.anchors; } catch (e) { console.warn(e); obj = null; }
       if (token !== this._tok) return;
     }
     if (!obj) obj = buildHuman(this.B, skin, hair || { style: 'long', color: '#2B1D16' }, look === 'real' ? 'semi' : look, eyes);
-    if (this.body) { this.root.remove(this.body); dispose(this.body); }
+    if (this.body) { this.root.remove(this.body); if (!this.body.userData.keep) dispose(this.body); else if (this.body !== obj) this.body.clear(); }
     this.body = obj; this.root.add(this.body);
     if (this.holo) this.applyHolo(true);
     this.controls.target.set(0, m.height * 0.0052, 0);
@@ -414,8 +416,8 @@ export class Stage {
     const hm = on ? holoMaterial() : null;
     this.body.traverse(o => {
       if (!o.isMesh) return;
-      if (on) { if (!o.userData.mat) o.userData.mat = o.material; o.material = hm; o.castShadow = false; if (o.userData.hair) o.visible = false; }
-      else if (o.userData.mat) { o.material = o.userData.mat; delete o.userData.mat; o.castShadow = true; o.visible = true; }
+      if (on) { if (!o.userData.mat) o.userData.mat = o.material; o.material = hm; o.castShadow = false; if (o.userData.hair || o.userData.inner || o.userData.acc) { if (!("hid" in o.userData)) o.userData.hid = o.visible; o.visible = false; } }
+      else if (o.userData.mat) { o.material = o.userData.mat; delete o.userData.mat; o.castShadow = true; if ('hid' in o.userData) { o.visible = o.userData.hid; delete o.userData.hid; } else if (o.userData.hair) o.visible = true; }
     });
   }
   async loadGLB(blob, heightCm) {

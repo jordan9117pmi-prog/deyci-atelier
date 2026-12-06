@@ -41,7 +41,7 @@ async function profile() {
   return { m: defaultMeasures(), skin: '#C99A74', hair: { style: 'long', color: '#2B1D16' }, look: 'semi', eyes: '#5A3A22', photo: null, history: [], name: 'Deyci' };
 }
 let stage = null;
-async function showBody(s, p, m = p.m) { const glb = p.look === 'real' ? await db.getKV('avatarGLB', null) : null; return s.setBody(m, p.skin, p.hair, p.look, p.eyes, glb); }
+async function showBody(s, p, m = p.m, look = p.look) { const glb = look === 'real' ? await db.getKV('avatarGLB', null) : null; return s.setBody(m, p.skin, p.hair, look, p.eyes, glb); }
 function getStage() { if (!stage) stage = new Stage(); return stage; }
 function mountStage(container, label) {
   const s = getStage();
@@ -593,8 +593,10 @@ routes.me = async () => {
     onSelect: key => { mark(key); const c = $(`[data-mc="${key}"]`); if (c && window.innerWidth >= 900) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   });
   s.measure.showAll = true;
-  await showBody(s, p); await s.setGarment(null);
-  const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); clearTimeout(live.t); live.t = setTimeout(() => showBody(s, p, dm), 250); return dm; };
+  const hasGLB = !!(await db.getKV('avatarGLB', null));
+  const meLook = () => (s.holo && hasGLB) ? 'real' : p.look; // the hologram uses her own avatar when she has one
+  await showBody(s, p, p.m, meLook()); await s.setGarment(null);
+  const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); clearTimeout(live.t); live.t = setTimeout(() => showBody(s, p, dm, meLook()), 250); return dm; };
   $$('[data-m]').forEach(i => { i.oninput = live; i.onfocus = () => { s.measure?.select(i.dataset.m); mark(i.dataset.m); }; });
   $$('.mcell').forEach(c => c.onmouseenter = () => s.measure?.select(c.dataset.mc));
   $$('[data-step]').forEach(b => {
@@ -605,7 +607,7 @@ routes.me = async () => {
     b.onpointerdown = e => { e.preventDefault(); bump(); tmr = setTimeout(() => { rep = setInterval(bump, 90); }, 420); };
     b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
   });
-  $$('[data-vm]').forEach(b => b.onclick = () => { $$('[data-vm]').forEach(x => x.classList.toggle('on', x === b)); s.setHolo(b.dataset.vm === 'holo'); });
+  $$('[data-vm]').forEach(b => b.onclick = () => { $$('[data-vm]').forEach(x => x.classList.toggle('on', x === b)); s.setHolo(b.dataset.vm === 'holo'); live(); });
   $$('[data-skin]').forEach(b => b.onclick = () => { p.skin = b.dataset.skin; $$('[data-skin]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : 'transparent'); live(); });
   const lookBox = async () => {
     const box = $('#lookBox'); if (!box) return;

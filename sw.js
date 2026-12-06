@@ -1,6 +1,6 @@
 // Offline cache: app shell first, network for the rest.
-const C = 'atelier-v6';
-const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/garments.js', 'js/avatar.js', 'js/pattern.js', 'js/workshop.js', 'js/ai.js', 'js/i18n.js', 'js/body.js', 'js/school.js', 'js/measure.js', 'icon.svg', 'manifest.webmanifest'];
+const C = 'atelier-v7';
+const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/db.js', 'js/garments.js', 'js/avatar.js', 'js/pattern.js', 'js/workshop.js', 'js/ai.js', 'js/i18n.js', 'js/body.js', 'js/school.js', 'js/measure.js', 'js/glbavatar.js', 'icon.svg', 'manifest.webmanifest'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {
