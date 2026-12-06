@@ -1,6 +1,8 @@
 // 3D avatar built from real measurements + garments generated from a spec.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { buildHuman } from './body.js';
 
 const N = 72; // points around each ring
 const TAU = Math.PI * 2;
@@ -38,6 +40,7 @@ export function bodyModel(m) {
   };
   const ring = (y, C, k, bp = 0, ex = {}) => { const [a, b] = axesFromC(C, k); return { y, a, b, bp, ...ex }; };
   const keys = [
+    ring(L.crotch - 7, m.hip * 0.42, 0.9),
     ring(L.crotch - 2, m.hip * 0.8, 0.78),
     ring(L.crotch + 1, m.hip * 0.93, 0.74),
     ring(L.hip, m.hip, 0.72),
@@ -336,8 +339,11 @@ export class Stage {
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, minDistance: 0.6, maxDistance: 7, enablePan: true, maxPolarAngle: Math.PI * 0.62, autoRotateSpeed: 1.6 });
     this.controls.target.set(0, 0.95, 0);
-    const hemi = new THREE.HemisphereLight(0xfff6ee, 0xd9c2b4, 1.25); this.scene.add(hemi);
-    const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(2, 4, 3); key.castShadow = true;
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.45;
+    const hemi = new THREE.HemisphereLight(0xfff6ee, 0xd9c2b4, 0.7); this.scene.add(hemi);
+    const key = new THREE.DirectionalLight(0xfff4ea, 1.5); key.position.set(2, 4, 3); key.castShadow = true;
     key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -1, right: 1, top: 2.2, bottom: -0.2, near: 0.5, far: 10 }); key.shadow.bias = -0.0005;
     this.scene.add(key);
     const rim = new THREE.DirectionalLight(0xffe3d6, 0.7); rim.position.set(-3, 2.5, -2); this.scene.add(rim);
@@ -353,10 +359,10 @@ export class Stage {
     loop();
   }
   resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
-  setBody(m, skin = '#E8C4A8') {
+  setBody(m, skin = '#C99A74', hair) {
     this.B = bodyModel(m);
     if (this.body) { this.root.remove(this.body); dispose(this.body); }
-    this.body = buildBody(this.B, skin); this.root.add(this.body);
+    this.body = buildHuman(this.B, skin, hair || { style: 'long', color: '#2B1D16' }); this.root.add(this.body);
     this.controls.target.set(0, m.height * 0.0052, 0);
   }
   texture(url) {

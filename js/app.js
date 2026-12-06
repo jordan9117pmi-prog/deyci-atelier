@@ -35,8 +35,8 @@ const lab = k => t(LABEL[k] || k);
 // ---------- profile & stage ----------
 async function profile() {
   const p = await db.getKV('profile', null);
-  if (p) { p.m = withDerived(p.m); return p; }
-  return { m: defaultMeasures(), skin: '#E2B896', photo: null, history: [], name: 'Deyci' };
+  if (p) { p.m = withDerived(p.m); p.hair = p.hair || { style: 'long', color: '#2B1D16' }; return p; }
+  return { m: defaultMeasures(), skin: '#C99A74', hair: { style: 'long', color: '#2B1D16' }, photo: null, history: [], name: 'Deyci' };
 }
 let stage = null;
 function getStage() { if (!stage) stage = new Stage(); return stage; }
@@ -128,7 +128,7 @@ routes.design = async (id) => {
     <div class="row"><button class="btn ghost sm" id="share">⤴ ${t('Share')}</button><a class="btn gold" href="#/workshop/${d.id}">✂ ${t('Workshop')}</a></div></div>
     <div class="studio"><div id="stageSlot"></div><div class="panel" id="side"></div></div>`;
   const s = mountStage($('#stageSlot'));
-  s.setBody(p.m, p.skin);
+  s.setBody(p.m, p.skin, p.hair);
   let pending = 0;
   const redraw = async (save = true) => {
     const my = ++pending;
@@ -533,6 +533,8 @@ routes.me = async () => {
       ${!p.m.bustPointOk ? `<div class="alert warn small">${t('Bust point length (15) looks short: it should reach from the side of the neck down to the bust point, usually a bit more than the armhole depth (8). The app is estimating it for now.')}</div>` : ''}
       <div class="meas">${MEASURES.map(([k, label, , tip, n]) => `<div><label class="f">${n ? n + ' · ' : ''}${t(label)}</label><input type="number" step="0.5" data-m="${k}" value="${p.m[k]}"><div class="tip">${t(tip)}</div></div>`).join('')}</div>
       <label class="f">${t('Skin tone')}</label><div class="row">${['#F3D3BD', '#E8C4A8', '#E2B896', '#C99A74', '#A87652', '#7A5038'].map(c => `<button class="sw-skin" data-skin="${c}" style="width:34px;height:34px;border-radius:50%;border:2px solid ${p.skin === c ? 'var(--gold)' : 'transparent'};background:${c};cursor:pointer"></button>`).join('')}</div>
+      <label class="f">${t('Hair')}</label><div class="seg" id="hs">${['long', 'wavy', 'bob', 'bun', 'none'].map(h => `<button data-hs="${h}" class="${p.hair.style === h ? 'on' : ''}">${t({ long: 'Long', wavy: 'Long wavy', bob: 'Bob', bun: 'Bun', none: 'No hair' }[h])}</button>`).join('')}</div>
+      <div class="row" style="margin-top:8px">${['#1E1511', '#2B1D16', '#4A3022', '#6B4630', '#9A6B45', '#C49A6C'].map(c => `<button data-hc="${c}" style="width:30px;height:30px;border-radius:50%;border:2px solid ${p.hair.color === c ? 'var(--gold)' : 'transparent'};background:${c};cursor:pointer"></button>`).join('')}</div>
       <label class="f">${t('Full-body photo (for the realistic view)')}</label>
       <div class="row">${p.photo ? `<img src="${p.photo}" style="width:70px;border-radius:10px">` : ''}<label class="btn ghost sm">📷 ${p.photo ? t('Replace') : t('Add photo')}<input type="file" accept="image/*" hidden id="ph"></label><span class="small muted">${t('Standing straight, front view, fitted clothes, plain background.')}</span></div>
       <div class="row" style="margin-top:16px"><button class="btn rose" id="save">${t('Save measurements')}</button></div>
@@ -540,10 +542,12 @@ routes.me = async () => {
       ${p.history.length ? `<table class="small" style="width:100%;margin-top:8px;border-collapse:collapse"><tr class="muted"><td>${t('Date')}</td><td>${t('Bust')}</td><td>${t('Waist')}</td><td>${t('Hip')}</td></tr>${p.history.slice().reverse().map(h => `<tr><td>${new Date(h.date).toLocaleDateString()}</td><td>${h.m.bust}</td><td>${h.m.waist}</td><td>${h.m.hip}</td></tr>`).join('')}</table>` : `<div class="small muted">${t('Saved measurements will appear here month by month.')}</div>`}
     </div></div>`;
   const s = mountStage($('#stageSlot'), p.name);
-  s.setBody(p.m, p.skin); await s.setGarment(null);
-  const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); s.setBody(dm, p.skin); return dm; };
+  s.setBody(p.m, p.skin, p.hair); await s.setGarment(null);
+  const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); clearTimeout(live.t); live.t = setTimeout(() => s.setBody(dm, p.skin, p.hair), 250); return dm; };
   $$('[data-m]').forEach(i => i.oninput = live);
   $$('[data-skin]').forEach(b => b.onclick = () => { p.skin = b.dataset.skin; $$('[data-skin]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : 'transparent'); live(); });
+  $$('[data-hs]').forEach(b => b.onclick = () => { p.hair.style = b.dataset.hs; $$('[data-hs]').forEach(x => x.classList.toggle('on', x === b)); live(); });
+  $$('[data-hc]').forEach(b => b.onclick = () => { p.hair.color = b.dataset.hc; $$('[data-hc]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : 'transparent'); live(); });
   $('#ph').onchange = async e => { p.photo = await fileToDataURL(e.target.files[0], 1200); await db.setKV('profile', p); route(); };
   $('#save').onclick = async () => { p.m = live(); p.history.push({ date: Date.now(), m: { ...p.m } }); await db.setKV('profile', p); toast(t('Saved. Your avatar is up to date.')); route(); };
 };

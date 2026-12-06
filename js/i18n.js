@@ -35,6 +35,7 @@ export const ES = {
   'Around the ribcage just under the bust.': 'Alrededor de las costillas justo debajo del busto.', 'Numbers follow the Points of Measure guide.': 'Los números siguen la guía Points of Measure.',
   'Cross front (6) looks like a measurement around the body. It should be the width across the chest, armhole to armhole (about 28–34 cm). The app is estimating it for now.': 'El ancho de pecho (6) parece medido alrededor del cuerpo. Debe ser el ancho del pecho de sisa a sisa (unos 28–34 cm). Por ahora la app lo calcula.',
   'Bust point length (15) looks short: it should reach from the side of the neck down to the bust point, usually a bit more than the armhole depth (8). The app is estimating it for now.': 'La altura de busto (15) parece corta: va del lado del cuello hasta la punta del busto, normalmente un poco más que la profundidad de sisa (8). Por ahora la app la calcula.',
+  'Hair': 'Cabello', 'Long': 'Largo', 'Long wavy': 'Largo ondulado', 'Bob': 'Corto (bob)', 'Bun': 'Moño', 'No hair': 'Sin cabello',
   // pattern pieces
   'Front skirt': 'Delantero de falda', 'Back skirt': 'Espalda de falda', 'Front bodice': 'Delantero del corpiño', 'Back bodice': 'Espalda del corpiño',
   'Front dress': 'Delantero del vestido', 'Back dress': 'Espalda del vestido', 'Waistband': 'Pretina', 'Pocket bag': 'Bolsa del bolsillo', 'Sleeve': 'Manga', 'Strap': 'Tirante',
