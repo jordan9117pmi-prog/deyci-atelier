@@ -106,35 +106,57 @@ function hangArms(P, bs, n, shY, shX, yMax, H, m) {
 }
 
 // Plain white bra and briefs, cut from the body surface and lifted a few millimetres off the skin.
-function underwear(P, bs, N, L, m) {
+function underwear(P, bs, g, L, m) {
   const n = bs.n, idx = bs.idx, part = bs.part;
   let czB = 0, cnt = 0; for (let i = 0; i < n; i++) if (part[i] === 0 && Math.abs(P[i * 3 + 1] - L.bust) < 1.5) { czB += P[i * 3 + 2]; cnt++; } czB /= cnt || 1;
   let apx = 8, apz = -1e9; for (let i = 0; i < n; i++) if (part[i] === 0 && P[i * 3] > 2 && Math.abs(P[i * 3 + 1] - L.bust) < 3 && P[i * 3 + 2] > apz) { apz = P[i * 3 + 2]; apx = P[i * 3]; }
-  const ub = L.underbust, cupTop = L.bust + Math.max(4, (L.bust - ub) * 0.85), strapX = (m.shoulder / 2 + m.neck / 6 + 1) / 2;
-  const cyc = (ub - 1 + cupTop) / 2, ry = (cupTop - ub + 1) / 2 + 0.3, rx = Math.max(6.5, apx - 0.6);
-  // signed distance-like fields in cm: positive = covered
+  const ub = L.underbust, cupTop = L.bust + Math.max(4, (L.bust - ub) * 0.85), strapX = Math.max(apx + 1.5, (m.shoulder / 2 + m.neck / 6 + 1) / 2);
+  const cyc = (ub - 1 + cupTop) / 2, ry = (cupTop - ub + 1) / 2 + 0.3, rx = Math.max(6.5, apx + 0.5);
+  // fields in cm: positive = covered
   const bra = (x, y, z) => {
     const ax = Math.abs(x);
     const band = Math.min(y - (ub - 2.4), (ub + 1.2) - y);
     const e = Math.hypot((ax - apx) / rx, (y - cyc) / ry), cup = Math.min((1 - e) * Math.min(rx, ry), z - czB + 2.5);
-    const fr = z > czB - 1, t = THREE.MathUtils.clamp((y - (cupTop - 1)) / (L.shoulder + 3 - cupTop), 0, 1);
-    const sx = fr ? apx + (strapX - apx) * t : strapX;
-    const strap = Math.min(0.9 - Math.abs(ax - sx), y - (fr ? cupTop - 2 : ub), L.shoulder + 5 - y);
-    return Math.max(band, cup, strap);
+    const gore = Math.min(2.2 - ax, cyc + 1 - y, z - czB + 2.5, y - ub + 3); // centre front between the cups
+    return Math.max(band, cup, gore);
   };
-  const top = L.hip + (L.W - L.hip) * 0.35, hy = L.crotch;
-  const panty = (x, y, z) => {
+  const top = L.hip + (L.W - L.hip) * 0.4, hy = L.crotch;
+  const panty = (x, y, z) => { // a classic brief: high on the outside of the hip, narrow at the crotch
     const ax = Math.abs(x), front = THREE.MathUtils.clamp((z - czB) / 8 + 0.5, 0, 1);
-    const leg = hy - 3.5 + THREE.MathUtils.smoothstep(ax, 3, 12) * (top - hy) * (0.3 + 0.5 * front);
+    const leg = hy - 1.5 + THREE.MathUtils.smoothstep(ax, 2.5, 12.5) * (top - 2.5 - hy) * (0.55 + 0.45 * front);
     return Math.min(top - y, y - leg);
   };
+  // the fabric does not follow small bumps of the skin: smooth the surface under it (Taubin, keeps the volume)
+  const nb = Array.from({ length: n }, () => new Set());
+  for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) { const a = idx[t + k], b = idx[t + (k + 1) % 3]; nb[a].add(b); nb[b].add(a); }
+  const smoothOf = (fn, iters) => {
+    const S = Float32Array.from(P), on = [];
+    for (let i = 0; i < n; i++) if (part[i] !== 1 && part[i] !== 2 && fn(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]) > -3) on.push(i);
+    const T = new Float32Array(S.length);
+    for (let it = 0; it < iters * 2; it++) {
+      const lam = it % 2 ? -0.53 : 0.5;
+      for (const i of on) { const ns = nb[i]; let sx = 0, sy = 0, sz = 0; for (const j of ns) { sx += S[j * 3]; sy += S[j * 3 + 1]; sz += S[j * 3 + 2]; } const c = ns.size || 1; T[i * 3] = S[i * 3] + lam * (sx / c - S[i * 3]); T[i * 3 + 1] = S[i * 3 + 1] + lam * (sy / c - S[i * 3 + 1]); T[i * 3 + 2] = S[i * 3 + 2] + lam * (sz / c - S[i * 3 + 2]); }
+      for (const i of on) { S[i * 3] = T[i * 3]; S[i * 3 + 1] = T[i * 3 + 1]; S[i * 3 + 2] = T[i * 3 + 2]; }
+    }
+    for (const i of on) for (let c = 0; c < 3; c++) P[i * 3 + c] = S[i * 3 + c]; // the skin under the fabric is smoothed too, so nothing pokes through
+  };
+  // flatten the nipples: a cup is a smooth dome
+  for (const sgn of [1, -1]) {
+    let ai = -1, az = -1e9; for (let i = 0; i < n; i++) if (part[i] === 0 && P[i * 3] * sgn > 2 && Math.abs(P[i * 3 + 1] - L.bust) < 3 && P[i * 3 + 2] > az) { az = P[i * 3 + 2]; ai = i; }
+    if (ai < 0) continue;
+    const loc = []; for (let i = 0; i < n; i++) { const d = Math.hypot(P[i * 3] - P[ai * 3], P[i * 3 + 1] - P[ai * 3 + 1], P[i * 3 + 2] - P[ai * 3 + 2]); if (d < 3.5) loc.push(i); }
+    for (let it = 0; it < 12; it++) for (const i of loc) { const ns = nb[i]; let sx = 0, sy = 0, sz = 0; for (const j of ns) { sx += P[j * 3]; sy += P[j * 3 + 1]; sz += P[j * 3 + 2]; } const c = ns.size || 1; P[i * 3] += 0.5 * (sx / c - P[i * 3]); P[i * 3 + 1] += 0.5 * (sy / c - P[i * 3 + 1]); P[i * 3 + 2] += 0.5 * (sz / c - P[i * 3 + 2]); }
+  }
+  smoothOf(bra, 30); smoothOf(panty, 6);
+  g.computeVertexNormals();
+  const N = g.attributes.normal.array, S = P;
   // keep the part of the skin where the field is positive, cutting triangles cleanly along the edge
-  const make = (fn, off) => {
+  const make = (fn, off, extra) => {
     const pos = [], nor = [], F = new Float32Array(n);
     for (let i = 0; i < n; i++) F[i] = fn(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]);
-    const vert = (a, b, t) => { // point between vertices a and b
+    const vert = (a, b, t) => {
       const p = [], q = [];
-      for (let c = 0; c < 3; c++) { p.push(P[a * 3 + c] + (P[b * 3 + c] - P[a * 3 + c]) * t); q.push(N[a * 3 + c] + (N[b * 3 + c] - N[a * 3 + c]) * t); }
+      for (let c = 0; c < 3; c++) { p.push(S[a * 3 + c] + (S[b * 3 + c] - S[a * 3 + c]) * t); q.push(N[a * 3 + c] + (N[b * 3 + c] - N[a * 3 + c]) * t); }
       const l = Math.hypot(...q) || 1; q.forEach((v, c) => q[c] = v / l);
       return [p[0] + q[0] * off, p[1] + q[1] * off, p[2] + q[2] * off, ...q];
     };
@@ -151,9 +173,32 @@ function underwear(P, bs, N, L, m) {
       }
       for (let k = 1; k + 1 < poly.length; k++) for (const pt of [poly[0], poly[k], poly[k + 1]]) { pos.push(pt[0], pt[1], pt[2]); nor.push(pt[3], pt[4], pt[5]); }
     }
+    if (extra) extra(pos, nor);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); return g;
   };
-  return { bra: make(bra, 0.3), panty: make(panty, 0.22) };
+  // straps: a smooth ribbon from the top of each cup, over the shoulder, down to the back band
+  const straps = (pos, nor) => {
+    for (const sgn of [1, -1]) {
+      const x0 = sgn * strapX, pts = [];
+      for (let i = 0; i < n; i++) if ((part[i] === 0 || P[i * 3 + 1] > L.armpit + 1) && Math.abs(P[i * 3] - x0) < 1.5 && P[i * 3 + 1] > ub - 2) pts.push([P[i * 3 + 1], P[i * 3 + 2]]);
+      if (pts.length < 10) continue;
+      const yc = L.armpit, zc = pts.reduce((a, p) => a + p[1], 0) / pts.length, bins = new Map(), STEP = 3;
+      for (const [y, z] of pts) { const ph = Math.atan2(y - yc, z - zc) * 180 / Math.PI, b = Math.round((ph < -90 ? ph + 360 : ph) / STEP), r = Math.hypot(y - yc, z - zc); if (!(bins.get(b) >= r)) bins.set(b, r); }
+      const keys = [...bins.keys()].sort((a, b) => a - b), rs = keys.map(k => bins.get(k));
+      const sm = rs.map((_, i) => { let s = 0, c = 0, mx = 0; for (let j = i - 2; j <= i + 2; j++) if (rs[j] !== undefined) { s += rs[j]; c++; mx = Math.max(mx, rs[j]); } return Math.max(s / c, mx - 0.3); });
+      const ex = (apx - strapX) / rx, yStart = cyc + ry * Math.sqrt(Math.max(0, 1 - ex * ex)) - 0.8;
+      let path = [];
+      keys.forEach((k, i) => { if (k * STEP < -45 || k * STEP > 225) return; const ph = k * STEP * Math.PI / 180, d = [Math.sin(ph), Math.cos(ph)], r = sm[i] + 0.45, y = yc + d[0] * r, z = zc + d[1] * r; const front = Math.cos(ph) > 0; if (y >= (front ? yStart : ub + 0.5)) path.push([y, z, d]); });
+      for (let pass = 0; pass < 4; pass++) path = path.map((p, i) => { const a = path[i - 1] || p, b = path[i + 1] || p; if (Math.hypot(a[0] - p[0], a[1] - p[1]) > 6 || Math.hypot(b[0] - p[0], b[1] - p[1]) > 6) return p; const y = (a[0] + 2 * p[0] + b[0]) / 4, z = (a[1] + 2 * p[1] + b[1]) / 4, d = [a[2][0] + 2 * p[2][0] + b[2][0], a[2][1] + 2 * p[2][1] + b[2][1]], l = Math.hypot(...d); return [y, z, [d[0] / l, d[1] / l]]; });
+      for (let i = 0; i + 1 < path.length; i++) {
+        const [ya, za, da] = path[i], [yb, zb, db] = path[i + 1];
+        if (Math.hypot(yb - ya, zb - za) > 6) continue;
+        const q = [[x0 - 0.6, ya, za, da], [x0 + 0.6, ya, za, da], [x0 + 0.6, yb, zb, db], [x0 - 0.6, yb, zb, db]];
+        for (const k of [0, 1, 2, 0, 2, 3]) { const [x, y, z, d] = q[k]; pos.push(x, y, z); nor.push(0, d[0], d[1]); }
+      }
+    }
+  };
+  return { bra: make(bra, 0.3, straps), panty: make(panty, 0.22) };
 }
 
 // Returns { geometry, rings, top }. B = bodyModel(m): landmarks in cm.
@@ -220,6 +265,7 @@ export function shapeBody(bs, B) {
   g.computeVertexNormals();
   // 3. tape lines for the ribbons, taken from the final shape
   const ring = (key, label, y, ok, C, vKey, vLabel) => { const h = hull(slice(P, bs.idx, bs.part, y, ok)); return { key, label, y, pts: h, C, vKey, vLabel }; };
+  const under = underwear(P, bs, g, L, m);
   const rings = [
     ring('bust', 'Bust', L.bust, TORSO, m.bust),
     ring('waist', 'Waist', L.W, TORSO, m.waist, 'backLength', 'Centre back length'),
@@ -227,5 +273,5 @@ export function shapeBody(bs, B) {
     ring('thigh', 'Thigh', thighY, LLEG, m.thigh),
     ring('calf', 'Calf', calfY, LLEG, m.calf)
   ];
-  return { geometry: g, rings, top: H, under: underwear(P, bs, g.attributes.normal.array, L, m), fit: { arm: armFit, cross: [ffr, fbk], neck: fn, apex: apx + dAp } };
+  return { geometry: g, rings, top: H, under, fit: { arm: armFit, cross: [ffr, fbk], neck: fn, apex: apx + dAp } };
 }

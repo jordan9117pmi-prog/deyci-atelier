@@ -1,4 +1,5 @@
 # Builds avatar/body.bin for Deyci Atelier from the MakeHuman base mesh (CC0).
+# Current avatar/body.bin: STRAIGHT=0.85 CURL=15 TWIST=0 LEGIN=4 python3 export.py 0.3 30 <out>
 import json, struct, math, sys
 sys.path.insert(0, '/tmp/mh')
 exec(open('/tmp/mh/build.py').read().split("json.dump(")[0])  # reuse: V, groups, J, used, remap, pos, tris (normalised)

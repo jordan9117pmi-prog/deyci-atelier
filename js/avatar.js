@@ -390,6 +390,7 @@ export class Stage {
         // white underwear, one layer each, so a design can hide them (e.g. no bra under a blouse)
         const cloth = new THREE.MeshPhysicalMaterial({ color: '#F7F4EF', roughness: 0.75, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide });
         for (const k of ['bra', 'panty']) { const u = new THREE.Mesh(r.under[k], cloth.clone()); u.castShadow = true; u.userData.under = k; u.userData.inner = true; obj.add(u); }
+        if (hair && hair.style !== 'none') { const h = mannequinHair(r.geometry, bs.part, this.B, hair); if (h) obj.add(h); }
       } catch (e) { console.warn(e); obj = null; }
     }
     if (look === 'real' && glb) {
@@ -486,6 +487,53 @@ export class Stage {
     this.camera.position.copy(pos); this.controls.target.copy(tg);
     return url;
   }
+}
+
+// Simple sculpted hair for the mannequin: a cap that follows the head, plus a bun, a long fall or a bob
+function mannequinHair(geo, part, B, hair) {
+  const P = geo.attributes.position.array, N = geo.attributes.normal.array, idx = geo.index.array, L = B.L, n = part.length, y0 = L.neck + 3;
+  const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (let i = 0; i < n; i++) { if (part[i] !== 0 || P[i * 3 + 1] < y0) continue; for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], P[i * 3 + c]); hi[c] = Math.max(hi[c], P[i * 3 + c]); } }
+  if (hi[1] < y0) return null;
+  const hc = [0, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2], hr = [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2];
+  const st = hair.style, bob = st === 'bob';
+  const foreY = hc[1] + hr[1] * 0.5, napeY = bob ? hc[1] - hr[1] * 0.75 : hc[1] - hr[1] * 0.45, sideY = bob ? hc[1] - hr[1] * 0.6 : hc[1] + hr[1] * 0.12;
+  const field = (x, y, z) => {
+    const fr = (z - hc[2]) / hr[2];
+    const line = fr > 0 ? sideY + (foreY - sideY) * THREE.MathUtils.smoothstep(fr, 0.15, 0.75) - 0.04 * x * x * (fr > 0.5 ? 1 : 0) : sideY + (napeY - sideY) * THREE.MathUtils.smoothstep(-fr, 0, 0.7);
+    return y - line;
+  };
+  const pos = [], nor = [], off = bob ? 1.3 : 0.7;
+  const F = new Float32Array(n); for (let i = 0; i < n; i++) F[i] = part[i] === 0 && P[i * 3 + 1] > L.neck - 2 ? field(P[i * 3], P[i * 3 + 1], P[i * 3 + 2]) : -1;
+  const vert = (a, b, t) => { const p = [], q = []; for (let c = 0; c < 3; c++) { p.push(P[a * 3 + c] + (P[b * 3 + c] - P[a * 3 + c]) * t); q.push(N[a * 3 + c] + (N[b * 3 + c] - N[a * 3 + c]) * t); } const l = Math.hypot(...q) || 1; q.forEach((v, c) => q[c] = v / l); return [p[0] + q[0] * off, p[1] + q[1] * off, p[2] + q[2] * off, ...q]; };
+  for (let t = 0; t < idx.length; t += 3) {
+    const v = [idx[t], idx[t + 1], idx[t + 2]], f = v.map(i => F[i]);
+    if (f[0] <= 0 && f[1] <= 0 && f[2] <= 0) continue;
+    const poly = [];
+    for (let k = 0; k < 3; k++) { const a = v[k], b = v[(k + 1) % 3], fa = f[k], fb = f[(k + 1) % 3]; if (fa > 0) poly.push(vert(a, a, 0)); if ((fa > 0) !== (fb > 0)) poly.push(vert(a, b, fa / (fa - fb))); }
+    for (let k = 1; k + 1 < poly.length; k++) for (const p of [poly[0], poly[k], poly[k + 1]]) { pos.push(p[0], p[1], p[2]); nor.push(p[3], p[4], p[5]); }
+  }
+  const cap = new THREE.BufferGeometry(); cap.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); cap.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(hair.color), roughness: 0.55, metalness: 0.05, envMapIntensity: 0.6, side: THREE.DoubleSide });
+  const g = new THREE.Group(), add = geom => { const m = new THREE.Mesh(geom, mat); m.castShadow = true; m.userData.hair = true; g.add(m); };
+  add(cap);
+  if (st === 'bun') {
+    const b = new THREE.Mesh(new THREE.SphereGeometry(4.2, 32, 20), mat); b.scale.set(1.1, 0.95, 0.85); b.position.set(0, hc[1] + hr[1] * 0.25, lo[2] - 1.8); b.castShadow = true; b.userData.hair = true; g.add(b);
+  } else if (st === 'long' || st === 'wavy') { // a soft fall of hair down the back, to the bra line
+    const back = new Map(); for (let i = 0; i < n; i++) { if (part[i] !== 0) continue; const y = Math.round(P[i * 3 + 1]); if (!(back.get(y) <= P[i * 3 + 2])) back.set(y, P[i * 3 + 2]); }
+    const bz = y => { y = Math.round(y); for (let d = 0; d < 6; d++) { const v = back.get(y - d) ?? back.get(y + d); if (v !== undefined) return v; } return lo[2]; };
+    const yTop = hc[1] + hr[1] * 0.2, yBot = L.bust + 1, rows = 28, cols = 28, P2 = [], ind = [];
+    for (let r = 0; r <= rows; r++) {
+      const s = r / rows, y = yTop + (yBot - yTop) * s;
+      const end = Math.sqrt(Math.max(0, 1 - Math.max(0, (s - 0.85) / 0.15) ** 2)), a = (hr[0] * (1.05 - 0.15 * s) + (st === 'wavy' ? 0.6 * Math.sin(s * 14) : 0)) * (0.5 + 0.5 * end), b = (2.6 - 1.4 * s) * end + 0.05;
+      let z = Math.min(bz(y), y > L.neck ? lo[2] + (hc[1] - y) * 0.05 : 1e9) - b * 0.6 - 0.4; if (y > hc[1] - hr[1] * 0.3) z = Math.max(z, lo[2] + 1.2 - b);
+      for (let c = 0; c <= cols; c++) { const t = c / cols * Math.PI * 2; P2.push(Math.sin(t) * a, y, z + Math.cos(t) * b * (Math.cos(t) > 0 ? 0.5 : 1)); }
+    }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const a = r * (cols + 1) + c, b = a + cols + 1; ind.push(a, b, a + 1, a + 1, b, b + 1); }
+    const fall = new THREE.BufferGeometry(); fall.setAttribute('position', new THREE.Float32BufferAttribute(P2, 3)); fall.setIndex(ind); fall.computeVertexNormals();
+    add(fall);
+  }
+  return g;
 }
 
 function dispose(obj, keepTex) {

@@ -19,8 +19,27 @@ def repose(V, J, theta_deg=28):
         for b in bones:
             for i, w in W.get(f'{b}.{side}', []): d[i] = d.get(i, 0) + w * scale
         return d
+    curl = math.radians(float(os.environ.get('CURL', '0')))
     for side, sgn, js in (('L', 1, 'l'), ('R', -1, 'r')):
         sh, el, hd = J[f'{js}-shoulder'], J[f'{js}-elbow'], J[f'{js}-hand']
+        if curl:  # soften the hands: bend each finger a little at every knuckle, tip first
+            a2, a5 = J[f'{js}-finger-2-1'], J[f'{js}-finger-5-1']
+            ax = [a5[k]-a2[k] for k in range(3)]; n = math.sqrt(sum(a*a for a in ax)); ax = [a/n for a in ax]
+            for f in (2, 3, 4, 5):
+                for b in (3, 2, 1):
+                    wt = ws([f'finger{f}-{c}' for c in range(b, 4)], side)
+                    o = J[f'{js}-finger-{f}-{b}']
+                    for i, w in wt.items(): blend(V, i, rot_axis(V[i], o, ax, sgn * curl * (1.0 if b > 1 else 0.6) * float(os.environ.get('CSIGN', '1'))), min(1, w))
+        st = float(os.environ.get('STRAIGHT', '0'))
+        if st:  # straighten the elbow: the forearm hangs in line with the upper arm, keeping a slight natural bend
+            u = [el[k]-sh[k] for k in range(3)]; f = [hd[k]-el[k] for k in range(3)]
+            nu = math.sqrt(sum(a*a for a in u)); nf = math.sqrt(sum(a*a for a in f)); u = [a/nu for a in u]; f = [a/nf for a in f]
+            k_ = [f[1]*u[2]-f[2]*u[1], f[2]*u[0]-f[0]*u[2], f[0]*u[1]-f[1]*u[0]]; nk = math.sqrt(sum(a*a for a in k_))
+            if nk > 1e-6:
+                k_ = [a/nk for a in k_]; ang = math.acos(max(-1, min(1, sum(f[i]*u[i] for i in range(3))))) * st
+                wt = ws(['lowerarm01', 'lowerarm02', 'wrist'] + fing, side)
+                for i, w in wt.items(): blend(V, i, rot_axis(V[i], el, k_, ang), min(1, w))
+                hd = rot_axis(hd, el, k_, ang)
         if tw:  # forearm twist (palms towards the body)
             ax = [hd[k]-el[k] for k in range(3)]; n = math.sqrt(sum(a*a for a in ax)); ax = [a/n for a in ax]
             wt = ws(['lowerarm02','wrist'] + fing, side)
