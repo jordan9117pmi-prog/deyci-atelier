@@ -220,7 +220,7 @@ function makeProfile(spec, B, surf) {
       const ex = Math.max(0, Cf - Cv), n = FOLDS[style], r0 = Cv / TAU;
       let A = n ? Math.min(r0 * 0.3, (r0 / n) * 2 * Math.sqrt(ex / Cv)) : 0;
       if (style === 'gathered') A *= 0.35 + 0.65 * sstep(0, 14, d); else A *= sstep(0, 10, d);
-      return { k: Math.max(1, Cv / Cb), A, n, C: Cv, hang };
+      return { add: Math.max(0, (Cv - Cb) / TAU), A, n, C: Cv, hang };
     }
     const d = waistY - y, br = bodyRingAt(B, y), bodyC = ellipseC(br.a, br.b);
     const Cf = Math.max(skirtFabricC(sk, B, d, waistC), bodyC + 2);
@@ -239,6 +239,7 @@ function makeProfile(spec, B, surf) {
 }
 
 function necklineCut(spec, B, t) {
+  t = Math.atan2(Math.sin(t), Math.cos(t)); // angle from the front, -π..π
   const c = Math.cos(t), s = Math.sin(t);
   if (c <= 0) return 2.5 * Math.pow(-c, 0.5) + 1; // back neck
   const dep = spec.neckDepth;
@@ -281,7 +282,7 @@ export function buildGarment(spec, B, texture, opts = {}) {
       if (P.isDress && y >= P.seamY - 0.01) return surf.point(y, t, off + (spec.closure === 'shirring' ? 0.1 : 0.35) + extra, v);
       if (!P.isDress && y > P.waistY) return surf.point(y, t, off + 0.3 + extra, v);
       const s = P.skirtAt(y), ph = s.n ? s.n * t + Math.PI / 2 : 0;
-      const r = s.hang.r(y, t) * s.k + off + 0.35 + s.A * Math.sin(ph) + extra;
+      const r = s.hang.r(y, t) + s.add + off + 0.35 + s.A * (1 + Math.sin(ph)) + extra; // folds only ever stand out from the body
       return v.set(r * Math.sin(t), y, s.hang.cz + r * Math.cos(t));
     }
     if (y >= P.waistY - 0.01 && P.isDress) {
@@ -313,13 +314,13 @@ export function buildGarment(spec, B, texture, opts = {}) {
 
   // sleeves
   if (P.isDress && (spec.sleeves === 'cap' || spec.sleeves === 'short')) {
-    const len = spec.sleeves === 'cap' ? 8 : 17;
+    const len = spec.sleeves === 'cap' ? 6 : 17;
     for (const s of [-1, 1]) {
       const A = surf && surf.arm[s];
       if (A) {
         const rings = [];
-        const dArm = (A.S0[1] - L.armpit) / -A.u[1], top = A.rad(dArm + 3), r0 = top.r + (spec.sleeves === 'cap' ? 1.5 : 1.1);
-        for (let d = -3; d <= dArm + len; d += 1.2) { const c = [0, 1, 2].map(k => top.c[k] + A.u[k] * (d - dArm - 3)), r = r0 + Math.max(0, d - dArm) * 0.05 + (d < dArm ? Math.sin(Math.PI * Math.min(1, (dArm - d) / dArm)) * 1.6 - Math.max(0, (dArm - d) / dArm - 0.7) * 3 : 0); rings.push({ x: c[0], y: c[1], z: c[2], a: r, b: r * 1.05 }); }
+        const dArm = (A.S0[1] - L.armpit) / -A.u[1], top = A.rad(dArm + 3), cap = spec.sleeves === 'cap', r0 = top.r + (cap ? 0.8 : 1.0);
+        for (let d = -3; d <= dArm + len; d += 1.2) { const c = [0, 1, 2].map(k => top.c[k] + A.u[k] * (d - dArm - 3)), r = r0 + Math.max(0, d - dArm) * 0.05 + (d < dArm ? Math.sin(Math.PI * Math.min(1, (dArm - d) / dArm)) * (cap ? 0.5 : 0.8) - Math.max(0, (dArm - d) / dArm - 0.7) * 3 : 0); rings.push({ x: c[0], y: c[1], z: c[2], a: r, b: r * 1.05 }); }
         g.add(new THREE.Mesh(tube(rings, 40), mainMat));
         continue;
       }
@@ -362,7 +363,22 @@ export function buildGarment(spec, B, texture, opts = {}) {
       v.x += nx / nl * e; v.z += nz / nl * e; return v;
     }), bm));
   }
+  if (beltOn && spec.belt.bow) g.add(bow(spec.belt.color, surf ? surf.point(P.waistY + 0.2, 0, off + 2.1, new THREE.Vector3()) : torsoPoint(B, P.waistY, 0, P.isDress, new THREE.Vector3()).add(new THREE.Vector3(0, 0, 2))));
+  // the skirt's outer surface, so the arms can hang over it instead of through it
+  if (surf) g.userData.clear = { top: P.seamY, hem: P.hemY, cz: (y) => P.skirtAt(y).hang.cz, r: (y, t) => { const s = P.skirtAt(y); return s.hang.r(y, t) + s.add + off + 0.35 + 2 * Math.abs(s.A); } };
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+// A soft bow at the front of a belt: two loops and two tails
+function bow(color, at) {
+  const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7, side: THREE.DoubleSide });
+  for (const s of [-1, 1]) {
+    const loop = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.9, 12, 28), mat); loop.scale.set(1.25, 0.75, 0.45); loop.position.set(s * 3, 0.3, 0); loop.rotation.z = s * 0.15; g.add(loop);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(2.4, 11, 0.35), mat); tail.position.set(s * 1.8, -5.6, 0.2); tail.rotation.z = s * 0.22; g.add(tail);
+  }
+  const knot = new THREE.Mesh(new THREE.SphereGeometry(1.3, 16, 12), mat); knot.scale.set(1, 1.1, 0.7); g.add(knot);
+  g.scale.setScalar(1.35); g.position.copy(at);
   return g;
 }
 
@@ -411,7 +427,7 @@ export class Stage {
     this.B = bodyModel(m);
     const token = (this._tok = (this._tok || 0) + 1);
     let obj;
-    this.anchors = null; this.rings = null; this.surf = null;
+    this.anchors = null; this.rings = null; this.surf = null; this.armRig = null;
     if (look === 'basic') { // lifelike body from the CC0 MakeHuman mesh, shaped to her numbers
       try {
         const bs = await loadBase(); if (token !== this._tok) return;
@@ -420,6 +436,7 @@ export class Stage {
         const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.6, sheen: 0.25, sheenRoughness: 0.8, sheenColor: c.clone().lerp(new THREE.Color('#ffd9c7'), 0.5) });
         const mesh = new THREE.Mesh(r.geometry, mat); mesh.castShadow = mesh.receiveShadow = true;
         obj = new THREE.Group(); obj.add(mesh); this.rings = r.rings; this.anchors = { top: r.top }; this.surf = r.surface;
+        this.armRig = { mesh, base: Float32Array.from(r.geometry.attributes.position.array), aw: bs.aw, part: bs.part };
         // white underwear, one layer each, so a design can hide them (e.g. no bra under a blouse)
         const cloth = new THREE.MeshPhysicalMaterial({ color: '#F7F4EF', roughness: 0.75, sheen: 0.6, sheenRoughness: 0.5, sheenColor: new THREE.Color('#ffffff'), side: THREE.DoubleSide });
         for (const k of ['bra', 'panty']) { const u = new THREE.Mesh(r.under[k], cloth.clone()); u.castShadow = true; u.userData.under = k; u.userData.inner = true; obj.add(u); }
@@ -437,6 +454,24 @@ export class Stage {
     if (this.holo) this.applyHolo(true);
     this.controls.target.set(0, m.height * 0.0052, 0);
     if (this.measure) this.measure.update(this.B);
+  }
+  // Lift each arm out just enough to hang over a full skirt (a real arm rests on the fabric)
+  clearArms(c) {
+    const R = this.armRig; if (!R || !this.surf) return;
+    const P = R.mesh.geometry.attributes.position.array; P.set(R.base);
+    if (c) for (const sgn of [1, -1]) {
+      const A = this.surf.arm[sgn], pk = sgn > 0 ? 1 : 2; if (!A) continue;
+      const S = A.S0, idx = []; for (let i = 0; i < R.part.length; i++) if (R.part[i] === pk && R.aw[i] > 128 && R.base[i * 3 + 1] < c.top && R.base[i * 3 + 1] > c.hem) idx.push(i);
+      const rot = (i, phi) => { const w = R.aw[i] / 255, x = R.base[i * 3] - S[0], y = R.base[i * 3 + 1] - S[1], cs = Math.cos(-sgn * phi), sn = Math.sin(-sgn * phi); return [R.base[i * 3] + w * (x * cs + y * sn - x), R.base[i * 3 + 1] + w * (-x * sn + y * cs - y)]; };
+      let phi = 0;
+      for (; phi < 0.7; phi += 0.015) {
+        let ok = true;
+        for (const i of idx) { const [x, y] = rot(i, phi), z = R.base[i * 3 + 2]; if (y >= c.top || y <= c.hem) continue; const cz = c.cz(y), t = Math.atan2(x, z - cz); if (Math.hypot(x, z - cz) < c.r(y, t) + 0.6) { ok = false; break; } }
+        if (ok) break;
+      }
+      if (phi > 0) for (let i = 0; i < R.part.length; i++) { if (!R.aw[i] || Math.sign(R.base[i * 3]) !== sgn) continue; const [x, y] = rot(i, phi); P[i * 3] = x; P[i * 3 + 1] = y; }
+    }
+    R.mesh.geometry.attributes.position.needsUpdate = true; R.mesh.geometry.computeVertexNormals(); R.mesh.geometry.computeBoundingSphere();
   }
   // Underwear layers on the mannequin: { bra: true, panty: true }
   setLayers(l) {
@@ -502,6 +537,7 @@ export class Stage {
     // underwear under a garment is hidden unless she turns it on (a dress covers the bra, any garment covers the briefs)
     this.setLayers(spec ? { bra: spec.type !== 'dress', panty: false, ...(spec.layers || {}) } : null);
     if (this.garment) this.root.add(this.garment);
+    this.clearArms(this.garment && this.garment.userData.clear);
   }
   view(which) {
     const H = this.B ? this.B.m.height : 160, c = this.controls;
@@ -557,11 +593,11 @@ function mannequinHair(geo, part, B, hair) {
   } else if (st === 'long' || st === 'wavy') { // a soft fall of hair down the back, to the bra line
     const back = new Map(); for (let i = 0; i < n; i++) { if (part[i] !== 0) continue; const y = Math.round(P[i * 3 + 1]); if (!(back.get(y) <= P[i * 3 + 2])) back.set(y, P[i * 3 + 2]); }
     const bz = y => { y = Math.round(y); for (let d = 0; d < 6; d++) { const v = back.get(y - d) ?? back.get(y + d); if (v !== undefined) return v; } return lo[2]; };
-    const yTop = hc[1] + hr[1] * 0.2, yBot = L.bust + 1, rows = 28, cols = 28, P2 = [], ind = [];
+    const yTop = hc[1] - hr[1] * 0.05, yBot = L.bust + 1, rows = 28, cols = 28, P2 = [], ind = [];
     for (let r = 0; r <= rows; r++) {
       const s = r / rows, y = yTop + (yBot - yTop) * s;
-      const end = Math.sqrt(Math.max(0, 1 - Math.max(0, (s - 0.85) / 0.15) ** 2)), a = (hr[0] * (1.05 - 0.15 * s) + (st === 'wavy' ? 0.6 * Math.sin(s * 14) : 0)) * (0.5 + 0.5 * end), b = (2.6 - 1.4 * s) * end + 0.05;
-      let z = Math.min(bz(y), y > L.neck ? lo[2] + (hc[1] - y) * 0.05 : 1e9) - b * 0.6 - 0.4; if (y > hc[1] - hr[1] * 0.3) z = Math.max(z, lo[2] + 1.2 - b);
+      const end = Math.sqrt(Math.max(0, 1 - Math.max(0, (s - 0.85) / 0.15) ** 2)), a = (hr[0] * (0.82 - 0.12 * s) + (st === 'wavy' ? 0.6 * Math.sin(s * 14) : 0)) * (0.5 + 0.5 * end), b = (3.6 - 2.4 * Math.min(1, s * 1.5)) * end + 0.05;
+      let z = Math.min(bz(y), y > L.neck ? lo[2] + (hc[1] - y) * 0.05 : 1e9) - b * 0.6 - 0.4; if (y > hc[1] - hr[1] * 0.45) z = Math.max(z, lo[2] + 2.2); // top of the fall tucked into the back of the head
       for (let c = 0; c <= cols; c++) { const t = c / cols * Math.PI * 2; P2.push(Math.sin(t) * a, y, z + Math.cos(t) * b * (Math.cos(t) > 0 ? 0.5 : 1)); }
     }
     for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const a = r * (cols + 1) + c, b = a + cols + 1; ind.push(a, b, a + 1, a + 1, b, b + 1); }

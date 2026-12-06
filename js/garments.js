@@ -106,7 +106,7 @@ export function parseDescription(text, m, base) {
   else if (has(s, 'button', 'boton')) spec.closure = 'buttons';
   else if (has(s, 'zip', 'cremallera', 'cierre', 'zipper')) spec.closure = 'zip';
   if (has(s, 'pocket', 'bolsillo')) spec.pockets = true;
-  if (has(s, 'belt', 'sash', 'cinturon', 'lazo', 'faja')) spec.belt = { ...spec.belt, on: true };
+  if (has(s, 'belt', 'sash', 'cinturon', 'lazo', 'faja', 'bow', 'moño', 'mono')) spec.belt = { ...spec.belt, on: true, bow: has(s, 'bow', 'moño', 'mono', 'lazo', 'sash') };
   if (has(s, 'band', 'stripe', 'strip', 'franja', 'ribete', 'trim', 'banda', 'tira')) spec.band = { ...spec.band, on: true };
   if (spec.type === 'dress' && spec.name === 'New skirt') spec.name = 'New dress';
   if (spec.type === 'skirt' && spec.name === 'New dress') spec.name = 'New skirt';
@@ -114,7 +114,7 @@ export function parseDescription(text, m, base) {
 }
 
 // JSON schema Claude must fill (used by the AI helper).
-export const SPEC_FIELDS = `{"type":"skirt|dress","name":"short pretty name","skirtStyle":"pencil|straight|aline|gathered|half|circle","length":"cm from waist to hem","closure":"zip|elastic|buttons|shirring","waistline":"natural|empire|none (none = shift dress)","neckline":"round|v|square","neckDepth":"cm 4-20","sleeves":"straps|sleeveless|cap|short","band":{"on":true,"color":"#hex","width":"cm"},"belt":{"on":false,"color":"#hex"},"pockets":false,"color":"#hex main colour if no fabric","notes":"one sentence"}`;
+export const SPEC_FIELDS = `{"type":"skirt|dress","name":"short pretty name","skirtStyle":"pencil|straight|aline|gathered|half|circle","length":"cm from waist to hem","closure":"zip|elastic|buttons|shirring","waistline":"natural|empire|none (none = shift dress)","neckline":"round|v|square","neckDepth":"cm 4-20","sleeves":"straps|sleeveless|cap|short","band":{"on":true,"color":"#hex","width":"cm"},"belt":{"on":false,"color":"#hex","bow":false},"pockets":false,"color":"#hex main colour if no fabric","notes":"one sentence"}`;
 
 export function cleanSpec(raw, m, base) {
   const s = { ...(base || newSpec(raw.type === 'dress' ? 'dress' : 'skirt', m)) };
@@ -130,7 +130,7 @@ export function cleanSpec(raw, m, base) {
   s.sleeves = pick(raw.sleeves, ['straps', 'sleeveless', 'cap', 'short'], s.sleeves);
   const hex = v => /^#[0-9a-f]{6}$/i.test(v || '') ? v : null;
   if (raw.band) s.band = { on: !!raw.band.on, color: hex(raw.band.color) || s.band.color, width: Math.max(2, Math.min(20, +raw.band.width || s.band.width)) };
-  if (raw.belt) s.belt = { on: !!raw.belt.on, color: hex(raw.belt.color) || s.belt.color };
+  if (raw.belt) s.belt = { on: !!raw.belt.on, color: hex(raw.belt.color) || s.belt.color, bow: !!raw.belt.bow };
   if (typeof raw.pockets === 'boolean') s.pockets = raw.pockets;
   if (hex(raw.color)) s.color = raw.color;
   if (raw.notes) s.notes = String(raw.notes).slice(0, 300);

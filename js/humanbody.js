@@ -224,6 +224,10 @@ function buildSurface(P, bs, L) {
     }
     rows.push({ cz, R, C: perim(h) });
   }
+  { // fabric bridges small bumps: average each radius with its neighbours (2 cm up and down, 1 step around)
+    const sm = rows.map((rw, i) => { const R = new Float32Array(K); for (let k = 0; k < K; k++) { let s = 0, c = 0; for (let j = Math.max(0, i - 2); j <= Math.min(rows.length - 1, i + 2); j++) for (const dk of [-1, 0, 1]) { s += rows[j].R[(k + dk + K) % K]; c++; } R[k] = Math.max(rw.R[k] - 0.3, s / c); } return R; });
+    rows.forEach((rw, i) => { rw.R = sm[i]; });
+  }
   const row = y => { const f = THREE.MathUtils.clamp(y - y0, 0, rows.length - 1), i = Math.min(rows.length - 2, Math.floor(f)), w = f - i; return [rows[i], rows[i + 1], w]; };
   const rAt = (Rr, t) => { const f = ((t / TAU) % 1 + 1) % 1 * K, i = Math.floor(f) % K, w = f - Math.floor(f); return Rr[i] * (1 - w) + Rr[(i + 1) % K] * w; };
   const S = {
@@ -274,7 +278,8 @@ function buildSurface(P, bs, L) {
       for (let i = 0; i < bs.n; i++) { if (bs.part[i] !== pk) continue; const q = [P[i * 3] - S0[0], P[i * 3 + 1] - S0[1], P[i * 3 + 2] - S0[2]], t = q[0] * u[0] + q[1] * u[1] + q[2] * u[2]; if (Math.abs(t - d) > 0.8) continue; pts.push([q[0] * e1[0] + q[1] * e1[1] + q[2] * e1[2], q[0] * e2[0] + q[1] * e2[1] + q[2] * e2[2]]); }
       const h = hull(pts); if (h.length < 3) return { r: 4, c: [S0[0] + u[0] * d, S0[1] + u[1] * d, S0[2] + u[2] * d] };
       const cx = h.reduce((a, p) => a + p[0], 0) / h.length, cy = h.reduce((a, p) => a + p[1], 0) / h.length;
-      return { r: perim(h) / TAU, c: [0, 1, 2].map(k => S0[k] + u[k] * d + e1[k] * cx + e2[k] * cy) };
+      const rmax = h.reduce((m, p) => Math.max(m, Math.hypot(p[0] - cx, p[1] - cy)), 0);
+      return { r: Math.max(perim(h) / TAU, rmax * 0.95), c: [0, 1, 2].map(k => S0[k] + u[k] * d + e1[k] * cx + e2[k] * cy) };
     };
     S.arm[sgn] = { S0, u, rad };
   }

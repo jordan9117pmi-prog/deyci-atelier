@@ -260,7 +260,7 @@ routes.design = async (id) => {
       <div class="ctrl"><div class="lab">${t('Add-ons')}</div>
         <div class="seg"><button data-tg="band" class="${d.band.on ? 'on' : ''}">${t('Hem band')}</button><button data-tg="belt" class="${d.belt.on ? 'on' : ''}">${t('Belt / sash')}</button><button data-tg="pockets" class="${d.pockets ? 'on' : ''}">${t('Pockets')}</button></div></div>
       ${d.band.on ? `<div class="ctrl"><div class="lab">${t('Band colour')}<input type="color" id="bandCol" value="${d.band.color}"></div>${slider('bandWidth', t('Band width'), 2, 20, 0.5, d.band.width)}</div>` : ''}
-      ${d.belt.on ? `<div class="ctrl"><div class="lab">${t('Belt colour')}<input type="color" id="beltCol" value="${d.belt.color}"></div></div>` : ''}
+      ${d.belt.on ? `<div class="ctrl"><div class="lab">${t('Belt colour')}<input type="color" id="beltCol" value="${d.belt.color}"></div><div class="seg" style="margin-top:6px"><button data-bow class="${d.belt.bow ? 'on' : ''}">🎀 ${t('Bow')}</button></div></div>` : ''}
       <div class="ctrl"><div class="lab">${t('Quick alteration')}</div>
         <div class="row" style="align-items:flex-start"><input type="text" id="alt" placeholder="${t('e.g. shorter, add pockets, V-neck')}"><button class="mic" id="mic2">🎙</button><button class="btn sm" id="altGo">${t('Apply')}</button></div></div>
       <div class="ctrl" id="realBox"></div>`;
@@ -272,6 +272,7 @@ routes.design = async (id) => {
     $$('[data-tg]', el).forEach(b => b.onclick = () => { const k = b.dataset.tg; if (k === 'pockets') d.pockets = !d.pockets; else d[k].on = !d[k].on; redraw(); sideFit(el); });
     $('#bandCol', el) && ($('#bandCol', el).oninput = e => { d.band.color = e.target.value; redraw(); });
     $('#beltCol', el) && ($('#beltCol', el).oninput = e => { d.belt.color = e.target.value; redraw(); });
+    $('[data-bow]', el) && ($('[data-bow]', el).onclick = () => { d.belt.bow = !d.belt.bow; redraw(); sideFit(el); });
     dictation($('#mic2', el), $('#alt', el));
     $('#altGo', el).onclick = async () => {
       const txt = $('#alt', el).value.trim(); if (!txt) return;
