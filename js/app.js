@@ -1,5 +1,5 @@
 import { db, uid, fileToDataURL } from './db.js';
-import { MEASURES, defaultMeasures, newSpec, parseDescription, cleanSpec, lengthFor, LENGTHS, SKIRT_STYLES } from './garments.js';
+import { MEASURES, defaultMeasures, withDerived, newSpec, parseDescription, cleanSpec, lengthFor, LENGTHS, SKIRT_STYLES } from './garments.js';
 import { Stage } from './avatar.js';
 import { plan, MACHINE } from './workshop.js';
 import { previewSVG, tiledPages, fullSVG } from './pattern.js';
@@ -35,7 +35,7 @@ const lab = k => t(LABEL[k] || k);
 // ---------- profile & stage ----------
 async function profile() {
   const p = await db.getKV('profile', null);
-  if (p) return p;
+  if (p) { p.m = withDerived(p.m); return p; }
   return { m: defaultMeasures(), skin: '#E2B896', photo: null, history: [], name: 'Deyci' };
 }
 let stage = null;
@@ -528,8 +528,10 @@ routes.me = async () => {
   const p = await profile();
   view.innerHTML = `<div class="hero"><div><div class="eyebrow">${t('Your avatar')}</div><h1>${t('Me')}</h1></div></div>
     <div class="studio"><div id="stageSlot"></div><div class="panel">
-      <p class="small muted">${t('Measure in centimetres, over underwear, with the tape snug but not tight. Update once a month.')}</p>
-      <div class="meas">${MEASURES.map(([k, label, , tip]) => `<div><label class="f">${t(label)}</label><input type="number" step="0.5" data-m="${k}" value="${p.m[k]}"><div class="tip">${t(tip)}</div></div>`).join('')}</div>
+      <p class="small muted">${t('Measure in centimetres, over underwear, with the tape snug but not tight. Update once a month.')} ${t('Numbers follow the Points of Measure guide.')}</p>
+      ${!p.m.crossFrontOk ? `<div class="alert warn small">${t('Cross front (6) looks like a measurement around the body. It should be the width across the chest, armhole to armhole (about 28–34 cm). The app is estimating it for now.')}</div>` : ''}
+      ${!p.m.bustPointOk ? `<div class="alert warn small">${t('Bust point length (15) looks short: it should reach from the side of the neck down to the bust point, usually a bit more than the armhole depth (8). The app is estimating it for now.')}</div>` : ''}
+      <div class="meas">${MEASURES.map(([k, label, , tip, n]) => `<div><label class="f">${n ? n + ' · ' : ''}${t(label)}</label><input type="number" step="0.5" data-m="${k}" value="${p.m[k]}"><div class="tip">${t(tip)}</div></div>`).join('')}</div>
       <label class="f">${t('Skin tone')}</label><div class="row">${['#F3D3BD', '#E8C4A8', '#E2B896', '#C99A74', '#A87652', '#7A5038'].map(c => `<button class="sw-skin" data-skin="${c}" style="width:34px;height:34px;border-radius:50%;border:2px solid ${p.skin === c ? 'var(--gold)' : 'transparent'};background:${c};cursor:pointer"></button>`).join('')}</div>
       <label class="f">${t('Full-body photo (for the realistic view)')}</label>
       <div class="row">${p.photo ? `<img src="${p.photo}" style="width:70px;border-radius:10px">` : ''}<label class="btn ghost sm">📷 ${p.photo ? t('Replace') : t('Add photo')}<input type="file" accept="image/*" hidden id="ph"></label><span class="small muted">${t('Standing straight, front view, fitted clothes, plain background.')}</span></div>
@@ -539,7 +541,7 @@ routes.me = async () => {
     </div></div>`;
   const s = mountStage($('#stageSlot'), p.name);
   s.setBody(p.m, p.skin); await s.setGarment(null);
-  const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); s.setBody(m, p.skin); return m; };
+  const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); s.setBody(dm, p.skin); return dm; };
   $$('[data-m]').forEach(i => i.oninput = live);
   $$('[data-skin]').forEach(b => b.onclick = () => { p.skin = b.dataset.skin; $$('[data-skin]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : 'transparent'); live(); });
   $('#ph').onchange = async e => { p.photo = await fileToDataURL(e.target.files[0], 1200); await db.setKV('profile', p); route(); };

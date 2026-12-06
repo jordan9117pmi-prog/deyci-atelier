@@ -30,13 +30,15 @@ function sampler(keys, fields) {
 
 export function bodyModel(m) {
   const W = m.waistToFloor, BL = m.backLength, H = m.height;
+  const neck = W + BL, armpit = neck - Math.max(12, m.armholeDepth - 2.5);
+  const bust = m.bustPointOk ? neck - m.bustPointLength * 0.9 : W + BL * 0.47;
   const L = {
-    W, crotch: W - Math.max(24, 0.165 * H), hip: W - m.hipDepth, underbust: W + BL * 0.3, bust: W + BL * 0.47,
-    armpit: W + BL * 0.63, shoulder: W + BL * 0.9, neck: W + BL, knee: W - m.waistToKnee, H
+    W, crotch: W - Math.max(m.crotchDepth + 2, m.hipDepth + 6, 20), hip: W - Math.min(m.hipDepth, Math.max(m.crotchDepth + 2, m.hipDepth + 6) - 5), underbust: W + (bust - W) * 0.62, bust,
+    armpit: Math.max(armpit, bust + 3), shoulder: W + BL * 0.9, neck, knee: W - m.waistToKnee, H
   };
   const ring = (y, C, k, bp = 0, ex = {}) => { const [a, b] = axesFromC(C, k); return { y, a, b, bp, ...ex }; };
   const keys = [
-    ring(L.crotch - 3, m.hip * 0.62, 0.8),
+    ring(L.crotch - 2, m.hip * 0.8, 0.78),
     ring(L.crotch + 1, m.hip * 0.93, 0.74),
     ring(L.hip, m.hip, 0.72),
     ring((L.hip + W) / 2, (m.hip + m.waist) / 2 + 1.5, 0.73),
@@ -54,12 +56,12 @@ export function bodyModel(m) {
   const hipA = axesFromC(m.hip, 0.72)[0];
   const sc = m.hip / 98;
   const legKeys = [
-    { y: L.crotch + 5, r: m.hip * 0.6 / TAU * 1.0, x: hipA * 0.46 },
+    { y: L.crotch + 6, r: m.hip * 0.62 / TAU, x: hipA * 0.44 },
     { y: L.crotch - 14, r: 52 * sc / TAU, x: hipA * 0.4 },
     { y: L.knee + 4, r: 38 * Math.sqrt(sc) / TAU, x: 8.5 },
     { y: L.knee - 12, r: 34 * Math.sqrt(sc) / TAU, x: 8 },
-    { y: 12, r: 21 / TAU, x: 7.5 },
-    { y: 7, r: 23 / TAU, x: 7.5 }
+    { y: 12, r: m.ankle / TAU, x: 7.5 },
+    { y: 7, r: (m.ankle + 2) / TAU, x: 7.5 }
   ];
   const leg = sampler(legKeys, ['r', 'x']);
   return { L, torso, leg, bumpH, apex: m.apex, m };
@@ -79,7 +81,7 @@ function torsoPoint(B, y, t, bridge = false, out = new THREE.Vector3()) {
   return out.set(x, y, z);
 }
 
-function gridGeometry(rows, cols, fn, uvfn) {
+function gridGeometry(rows, cols, fn, uvfn, flip = true) {
   const pos = new Float32Array(rows * (cols + 1) * 3), uv = new Float32Array(rows * (cols + 1) * 2);
   const v = new THREE.Vector3();
   let p = 0, q = 0;
@@ -90,7 +92,7 @@ function gridGeometry(rows, cols, fn, uvfn) {
   const idx = [];
   for (let i = 0; i < rows - 1; i++) for (let j = 0; j < cols; j++) {
     const a = i * (cols + 1) + j, b = a + 1, c = a + cols + 1, d = c + 1;
-    idx.push(a, c, b, b, c, d);
+    if (flip) idx.push(a, b, c, b, d, c); else idx.push(a, c, b, b, c, d);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -102,19 +104,19 @@ function gridGeometry(rows, cols, fn, uvfn) {
 function tube(rings, cols = 40) { // rings: [{x,y,z,a,b}]
   return gridGeometry(rings.length, cols, (i, j, v) => {
     const r = rings[i], t = Math.PI + j / cols * TAU; v.set(r.x + r.a * Math.sin(t), r.y, r.z + r.b * Math.cos(t));
-  });
+  }, null, false);
 }
 
 export function buildBody(B, skin) {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({ color: skin, roughness: 0.62, metalness: 0.0 });
   const { L } = B;
-  const y0 = L.crotch - 3, y1 = L.neck + 7, rows = Math.ceil((y1 - y0) / 1.2);
+  const y0 = L.crotch - 2, y1 = L.neck + 7, rows = Math.ceil((y1 - y0) / 1.2);
   const torso = gridGeometry(rows, N, (i, j, v) => torsoPoint(B, y0 + (y1 - y0) * i / (rows - 1), (Math.PI + j / N * TAU), false, v));
   g.add(new THREE.Mesh(torso, mat));
   // bottom cap
   const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, TAU, Math.PI / 2, Math.PI / 2), mat);
-  const r0 = B.torso(y0); cap.scale.set(r0.a, 4, r0.b); cap.position.y = y0; g.add(cap);
+  const r0 = B.torso(y0); cap.scale.set(r0.a, 3, r0.b); cap.position.y = y0; g.add(cap);
   // legs
   for (const s of [-1, 1]) {
     const rings = [];
@@ -124,11 +126,11 @@ export function buildBody(B, skin) {
     foot.scale.set(4.2, 3.2, 11); foot.position.set(s * 7.5, 4, 4); g.add(foot);
   }
   // arms (slight A-pose)
-  const m = B.m, sh = L.shoulder, lenU = 0.19 * m.height, lenF = 0.16 * m.height;
+  const m = B.m, sh = L.shoulder, lenU = m.armLength * 0.54, lenF = m.armLength * 0.46;
   for (const s of [-1, 1]) {
     const x0 = s * (m.shoulder / 2 - 2.2), ang = 0.16, rings = [];
-    const prof = [[0, m.upperArm * 1.12], [0.25, m.upperArm], [0.5, m.upperArm * 0.95], [0.53, m.upperArm * 0.82], [0.75, m.upperArm * 0.8], [1, 15.5]];
-    const at = f => { for (let k = 1; k < prof.length; k++) if (f <= prof[k][0]) { const [fa, ca] = prof[k - 1], [fb, cb] = prof[k]; return ca + (cb - ca) * (f - fa) / (fb - fa); } return 15.5; };
+    const prof = [[0, m.upperArm * 1.12], [0.25, m.upperArm], [0.5, m.upperArm * 0.95], [0.53, m.upperArm * 0.82], [0.75, m.upperArm * 0.8], [1, m.wrist + 0.5]];
+    const at = f => { for (let k = 1; k < prof.length; k++) if (f <= prof[k][0]) { const [fa, ca] = prof[k - 1], [fb, cb] = prof[k]; return ca + (cb - ca) * (f - fa) / (fb - fa); } return m.wrist; };
     const total = lenU + lenF;
     for (let d = 0; d <= total; d += 2) {
       const f = d / total, C = at(f) / TAU;

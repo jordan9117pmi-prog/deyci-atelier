@@ -139,9 +139,11 @@ function bodice(m, spec, back) {
   const empire = spec.waistline === 'empire', shift = spec.waistline === 'none';
   const nw = m.neck / 6 + 0.8;
   const SNPy = -2;
-  const shX = m.shoulder / 2 - (back ? 0 : 0.6);
+  const shX = Math.min(m.shoulder / 2 + 0.5, nw + m.shoulderLength * 0.96) - (back ? 0 : 0.6);
   const slope = (shX - nw) * (back ? 0.33 : 0.42);
-  const ahY = m.bust / 10 + 11.5 - (back ? 0 : 0.8);
+  const ahY = m.armholeDepth + 1 - (back ? 0 : 0.8); // POM armhole depth already sits 2.5 cm below the armpit
+  const halfW = back ? m.crossBack / 2 + 0.6 : (m.crossFrontOk ? m.crossFront / 2 + 0.6 : shX - 1.5);
+  const bpY = m.bustPointOk ? SNPy + m.bustPointLength : NW * 0.5;
   const q = Be / 4 + (back ? -0.8 : 0.8);
   const frontExtra = Math.max(0, (m.bust - m.underbust - 10) * 0.45);
   const fullLen = back ? NW : NW + 1.5 + frontExtra;
@@ -164,12 +166,12 @@ function bodice(m, spec, back) {
       spec.neckline === 'square' && !back ? [[0, SNPy + neckDrop], [nw + 0.5, SNPy + neckDrop], [nw + 0.5, SNPy + 1.5], [nw + 0.5, SNPy]] :
         [[0, SNPy + neckDrop], ...bez([0, SNPy + neckDrop], [nw * 0.6, SNPy + neckDrop], [nw + 0.5, SNPy + neckDrop * 0.6], [nw + 0.5, SNPy], 10)];
     const sp = [shoulderEnd, SNPy + slope * (shoulderEnd - nw) / (shX - nw)];
-    const armBack = sleeves === 'sleeveless' ? shX - 4.5 : shX - 1.5;
+    const armBack = sleeves === 'sleeveless' ? Math.min(halfW, shX - 3) - 1.5 : halfW;
     top = [...neck, sp, ...bez(sp, [armBack, ahY * 0.55], [armBack - 0.5, ahY - 1], [q, ahY + 1.5], 12)];
   }
   // side + waist + centre
   let side;
-  const sideDart = !back ? Math.max(0, (bodLen - ahY) - (NW - (m.bust / 10 + 11.5) - (empire ? NW * 0.3 : 0))) : 0;
+  const sideDart = !back ? Math.max(0, (bodLen - ahY) - (NW - (m.armholeDepth + 1) - (empire ? NW * 0.3 : 0))) : 0;
   if (shift) {
     const L = spec.length + bodLen, hipY = bodLen + m.hipDepth, hx = (m.hip + 6) / 4 + (back ? -0.3 : 0.3);
     const hemX = spec.skirtStyle === 'aline' ? hx + spec.length * 0.15 : hx;
@@ -190,12 +192,12 @@ function bodice(m, spec, back) {
   f.sa[f.sa.length - 1] = back ? (spec.closure === 'buttons' ? 0.01 : SA) : 0;
   const p = piece(back ? (shift ? 'Back dress' : 'Back bodice') : (shift ? 'Front dress' : 'Front bodice'), back ? 'Cut 2 (mirror)' : 'Cut 1 on fold', f, { fold: !back });
   if (dartW > 0.5) {
-    const dx = back ? Math.min(q * 0.42, 9.5) : m.apex / 2, dTop = back ? ahY + 2 : NW * 0.5 + 2;
+    const dx = back ? Math.min(q * 0.42, 9.5) : m.apex / 2, dTop = back ? ahY + 2 : bpY + 2;
     p.marks.push({ type: 'dart', pts: [[dx - dartW / 2, bodLen], [dx, dTop], [dx + dartW / 2, bodLen]] });
   }
   if (sideDart > 0.8 && !back) {
-    const y = ahY + 5;
-    p.marks.push({ type: 'dart', pts: [[q - 0.2, y - sideDart / 2], [m.apex / 2 + 2.5, NW * 0.5], [q - 0.2, y + sideDart / 2]] });
+    const y = Math.min(bodLen - 6, Math.max(ahY + 3, bpY - 1));
+    p.marks.push({ type: 'dart', pts: [[q - 0.2, y - sideDart / 2], [m.apex / 2 + 2.5, bpY], [q - 0.2, y + sideDart / 2]] });
   }
   p.grain = [[q * 0.5, ahY], [q * 0.5, bodLen - 3]];
   if (back && spec.closure === 'buttons') {

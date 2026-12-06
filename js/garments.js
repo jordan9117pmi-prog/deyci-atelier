@@ -1,24 +1,46 @@
 // Garment specs: the single source of truth for 3D, patterns and workshop steps.
 
+// Numbered like the Points of Measure (POM) guide, plus height and underbust.
 export const MEASURES = [
-  // key, label, default (cm), tip
-  ['height', 'Height', 160, 'Barefoot, against a wall.'],
-  ['bust', 'Bust', 90, 'Around the fullest part, tape level.'],
-  ['underbust', 'Underbust', 76, 'Just under the bust.'],
-  ['waist', 'Waist', 72, 'Narrowest part, usually above the belly button.'],
-  ['hip', 'Hip', 98, 'Fullest part of the bottom, tape level.'],
-  ['hipDepth', 'Waist to hip', 20, 'From waist down to the fullest hip, at the side.'],
-  ['backLength', 'Nape to waist', 39, 'From the bone at the back of the neck down to the waist.'],
-  ['shoulder', 'Shoulder width', 38, 'Across the back, from shoulder tip to shoulder tip.'],
-  ['apex', 'Bust point distance', 18, 'Between the two bust points.'],
-  ['neck', 'Neck', 35, 'Around the base of the neck.'],
-  ['upperArm', 'Upper arm', 28, 'Fullest part of the upper arm.'],
-  ['waistToKnee', 'Waist to knee', 57, 'At the side, from waist to the middle of the knee.'],
-  ['waistToFloor', 'Waist to floor', 100, 'At the side, barefoot.']
+  // key, label, default (cm), tip, POM number
+  ['bust', 'Bust', 90, 'Around the fullest part through the bust points, tape level.', 1],
+  ['waist', 'Waist', 72, 'Around the smallest part of the waist.', 2],
+  ['hip', 'Hip', 98, 'Around the fullest part of hip and bottom.', 3],
+  ['neck', 'Neck', 35, 'Around the base of the neck.', 4],
+  ['ankle', 'Ankle', 22, 'Just above the ankle bone.', 5],
+  ['crossFront', 'Cross front', 32, 'Across the upper chest, armhole to armhole (a width, not around).', 6],
+  ['backLength', 'Centre back length', 39, 'From the top vertebra at shoulder level down to the waist.', 7],
+  ['armholeDepth', 'Armhole depth', 20, 'From the top vertebra down to 2.5 cm below the armpit.', 8],
+  ['crossBack', 'Cross back', 34, 'Across the shoulder blades, armhole to armhole.', 9],
+  ['shoulder', 'Cross shoulder', 38, 'Shoulder tip to shoulder tip over the top vertebra.', 10],
+  ['armLength', 'Arm length', 58, 'Hand on hip: shoulder tip, over the elbow, to the wrist bone.', 11],
+  ['upperArm', 'Bicep', 28, 'Fullest part of the upper arm.', 12],
+  ['wrist', 'Wrist', 15, 'Just below the wrist bone.', 13],
+  ['shoulderLength', 'Shoulder length', 12, 'Side of the neck to the shoulder tip.', 14],
+  ['bustPointLength', 'Bust point length', 25, 'Side of the neck down to the bust point.', 15],
+  ['apex', 'Bust point width', 18, 'Between the two bust points.', 16],
+  ['pantLength', 'Waist to ankle', 93, 'From the waist down the side to the ankle.', 17],
+  ['waistToKnee', 'Waist to knee', 57, 'From the waist down the side to the knee.', 18],
+  ['crotchLength', 'Crotch length', 66, 'Centre front waist, between the legs, to centre back waist.', 19],
+  ['hipDepth', 'Hip depth', 20, 'From the waist straight down to the fullest hip.', 20],
+  ['crotchDepth', 'Crotch depth', 26, 'Seated: from the waist straight down to the chair.', 21],
+  ['height', 'Height', 160, 'Barefoot, against a wall.', 0],
+  ['underbust', 'Underbust', 76, 'Around the ribcage just under the bust.', 0]
 ];
 
 export function defaultMeasures() {
-  const m = {}; for (const [k, , d] of MEASURES) m[k] = d; return m;
+  const m = {}; for (const [k, , d] of MEASURES) m[k] = d; return withDerived(m);
+}
+
+// Fill gaps from older profiles and compute values the 3D and patterns need.
+export function withDerived(raw) {
+  const m = {};
+  for (const [k, , d] of MEASURES) m[k] = +raw?.[k] > 0 ? +raw[k] : d;
+  m.waistToFloor = m.pantLength + Math.max(5, m.height * 0.045);
+  // sanity: a cross front measured all the way around, or a bust point above the armpit, falls back to an estimate
+  m.crossFrontOk = m.crossFront > 15 && m.crossFront < m.bust * 0.55;
+  m.bustPointOk = m.bustPointLength > m.armholeDepth * 0.9 && m.bustPointLength < m.backLength;
+  return m;
 }
 
 export const SKIRT_STYLES = ['pencil', 'straight', 'aline', 'gathered', 'half', 'circle'];
