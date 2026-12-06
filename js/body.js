@@ -29,7 +29,7 @@ function chain(points, radii) { const o = []; for (let i = 0; i < points.length 
 function chainD(px, py, pz, c, k = 2.5) { let d = 1e9; for (const s of c) { const v = cone(px, py, pz, s); d = d > 1e8 ? v : smin(d, v, k); } return d; }
 const smax = (a, b, k) => -smin(-a, -b, k);
 
-export function bodySDF(B, hair) {
+export function bodySDF(B, hair, look = 'basic') {
   const { L, m } = B;
   const sh = L.shoulder, neckY = L.neck;
   // torso rings cached per cm
@@ -68,7 +68,9 @@ export function bodySDF(B, hair) {
   const shoulders = [-1, 1].map(s => seg([s * 4, neckY - 3.5, -1.2], [s * (m.shoulder / 2 - 2.8), sh - 2, -0.8], 4.6, 4.2));
   const neckR = m.neck / TAU;
   const neck = seg([0, neckY - 4, -0.6], [0, neckY + 8, 0.2], neckR * 1.05, neckR * 0.95);
-  const headC = [0, neckY + 17, 0.8], headR = [7.5, 10.6, 9.4];
+  const semi = look === 'semi';
+  const headC = [0, neckY + 17, 0.8], headR = semi ? [8.1, 11.2, 9.9] : [7.5, 10.6, 9.4];
+  const noseC = [0, headC[1] - 2.6, headC[2] + headR[2] - 0.6];
   const jawC = [0, neckY + 10.8, 2.6], jawR = [5.6, 4.6, 6.2];
   const skin = (x, y, z) => {
     let d = torso(x, y, z);
@@ -83,12 +85,16 @@ export function bodySDF(B, hair) {
     if (y > sh - 10) {
       for (const s of shoulders) d = smin(d, cone(x, y, z, s), 3);
       d = smin(d, cone(x, y, z, neck), 2.5);
-      if (y > neckY + 4) d = smin(d, smin(ellip(x, y, z, headC, headR), ellip(x, y, z, jawC, jawR), 3), 2);
+      if (y > neckY + 4) {
+        let hd = smin(ellip(x, y, z, headC, headR), ellip(x, y, z, jawC, jawR), 3);
+        if (semi) hd = smin(hd, ellip(x, y, z, noseC, [0.9, 1.45, 1.05]), 1.2);
+        d = smin(d, hd, 2);
+      }
     }
     return d;
   };
   const hairFn = hair && hair.style !== 'none' ? hairSDF(B, hair.style, headC, headR, neckY, ring) : null;
-  return { skin, hair: hairFn, box: { x0: -(m.shoulder / 2 + 16), x1: m.shoulder / 2 + 16, y0: -2, y1: headC[1] + headR[1] + 4, z0: -22, z1: 18 } };
+  return { skin, hair: hairFn, headC, headR, box: { x0: -(m.shoulder / 2 + 16), x1: m.shoulder / 2 + 16, y0: -2, y1: headC[1] + headR[1] + 4, z0: -22, z1: 18 } };
 }
 
 function hairSDF(B, style, hc, hr, neckY, ring) {
@@ -154,8 +160,8 @@ export function mesh(fn, box, step = 1.25) {
   return g;
 }
 
-export function buildHuman(B, skin = '#C99A74', hair = { style: 'long', color: '#2B1D16' }) {
-  const S = bodySDF(B, hair);
+export function buildHuman(B, skin = '#C99A74', hair = { style: 'long', color: '#2B1D16' }, look = 'basic', eyes = '#5A3A22') {
+  const S = bodySDF(B, hair, look);
   const g = new THREE.Group();
   const c = new THREE.Color(skin);
   const skinMat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.62, metalness: 0, sheen: 0.25, sheenRoughness: 0.8, sheenColor: c.clone().lerp(new THREE.Color('#ffd9c7'), 0.5) });
@@ -167,5 +173,51 @@ export function buildHuman(B, skin = '#C99A74', hair = { style: 'long', color: '
     const top = { ...S.box, y0: B.L.bust - 8, x0: -16, x1: 16 };
     const h = new THREE.Mesh(mesh(S.hair, top, 0.9), hairMat); h.castShadow = true; g.add(h);
   }
+  if (look === 'semi') g.add(face(S.headC, S.headR, skin, hair.color, eyes));
+  return g;
+}
+
+// Stylised animated-film face (semi-realistic look)
+function irisTexture(color) {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  const g = x.createRadialGradient(64, 64, 8, 64, 64, 64);
+  const col = new THREE.Color(color);
+  g.addColorStop(0, '#000'); g.addColorStop(0.32, '#0b0705'); g.addColorStop(0.36, '#' + col.clone().multiplyScalar(0.6).getHexString());
+  g.addColorStop(0.75, '#' + col.getHexString()); g.addColorStop(0.95, '#' + col.clone().multiplyScalar(0.45).getHexString()); g.addColorStop(1, '#' + col.clone().multiplyScalar(0.45).getHexString());
+  x.fillStyle = g; x.beginPath(); x.arc(64, 64, 64, 0, Math.PI * 2); x.fill();
+  x.fillStyle = 'rgba(255,255,255,0.95)'; x.beginPath(); x.arc(46, 44, 11, 0, Math.PI * 2); x.fill();
+  x.fillStyle = 'rgba(255,255,255,0.6)'; x.beginPath(); x.arc(80, 82, 5, 0, Math.PI * 2); x.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+
+function face(hc, hr, skin, hairColor, eyeColor) {
+  const g = new THREE.Group();
+  const front = (x, y) => hc[2] + hr[2] * Math.sqrt(Math.max(0, 1 - (x / hr[0]) ** 2 - ((y - hc[1]) / hr[1]) ** 2));
+  const white = new THREE.MeshPhysicalMaterial({ color: 0xfbf7f2, roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
+  const iris = new THREE.MeshPhysicalMaterial({ map: irisTexture(eyeColor), roughness: 0.1, clearcoat: 1 });
+  const dark = new THREE.MeshStandardMaterial({ color: new THREE.Color(hairColor).multiplyScalar(0.7), roughness: 0.6 });
+  const lipC = new THREE.Color(skin).lerp(new THREE.Color('#C25A5E'), 0.55);
+  const lips = new THREE.MeshPhysicalMaterial({ color: lipC, roughness: 0.35, clearcoat: 0.4 });
+  const blush = new THREE.MeshBasicMaterial({ color: '#E87F7A', transparent: true, opacity: 0.18, depthWrite: false });
+  const eyeY = hc[1] + 0.2, er = 1.75;
+  for (const s of [-1, 1]) {
+    const ex = s * 3.0, ez = front(ex, eyeY) - 1.3;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(er, 32, 24), white); ball.position.set(ex, eyeY, ez); ball.scale.set(1, 1.08, 1); g.add(ball);
+    const ir = new THREE.Mesh(new THREE.CircleGeometry(1.12, 40), iris); ir.position.set(ex + s * 0.05, eyeY - 0.05, ez + er * 0.985); ir.rotation.y = s * 0.12; g.add(ir);
+    // upper lid line with lashes
+    const lid = new THREE.Mesh(new THREE.TorusGeometry(er * 1.02, 0.17, 8, 24, Math.PI * 0.78), dark);
+    lid.position.set(ex, eyeY + 0.05, ez + 0.55); lid.rotation.z = Math.PI * 0.11; lid.scale.set(1, 1.05, 1); g.add(lid);
+    const lash = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.9, 6), dark); lash.position.set(ex + s * er * 0.98, eyeY + 0.6, ez + 0.6); lash.rotation.z = -s * 1.0; g.add(lash);
+    // brow
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, 2.3, 4, 8), dark);
+    brow.position.set(ex + s * 0.15, eyeY + 2.75, front(ex, eyeY + 2.75) + 0.05); brow.rotation.z = Math.PI / 2 + s * 0.16; brow.rotation.y = s * 0.3; g.add(brow);
+    // cheek blush
+    const ch = new THREE.Mesh(new THREE.CircleGeometry(1.6, 24), blush); ch.position.set(s * 4.1, eyeY - 3.6, front(s * 4.1, eyeY - 3.6) + 0.08); ch.rotation.y = s * 0.45; g.add(ch);
+  }
+  // smiling lips
+  const ly = hc[1] - 5.6, lz = front(0, ly) + 0.75;
+  const upper = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), lips); upper.scale.set(1.9, 0.42, 0.6); upper.position.set(0, ly + 0.28, lz - 0.15); g.add(upper);
+  const lower = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 12), lips); lower.scale.set(1.6, 0.5, 0.62); lower.position.set(0, ly - 0.35, lz - 0.2); g.add(lower);
+  for (const s of [-1, 1]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 8), lips); c.position.set(s * 1.85, ly + 0.25, lz - 0.45); g.add(c); }
   return g;
 }

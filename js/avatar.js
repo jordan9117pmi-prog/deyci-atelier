@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildHuman } from './body.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const N = 72; // points around each ring
 const TAU = Math.PI * 2;
@@ -364,11 +365,34 @@ export class Stage {
     loop();
   }
   resize() { const w = this.el.clientWidth, h = this.el.clientHeight; if (!w || !h) return; this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); }
-  setBody(m, skin = '#C99A74', hair) {
+  // look: 'basic' | 'semi' | 'real'. For 'real', glb is a Blob of her own avatar kept on the device.
+  async setBody(m, skin = '#C99A74', hair, look = 'basic', eyes, glb) {
     this.B = bodyModel(m);
+    const token = (this._tok = (this._tok || 0) + 1);
+    let obj;
+    if (look === 'real' && glb) {
+      try { obj = await this.loadGLB(glb, m.height); } catch (e) { console.warn(e); obj = null; }
+      if (token !== this._tok) return;
+    }
+    if (!obj) obj = buildHuman(this.B, skin, hair || { style: 'long', color: '#2B1D16' }, look === 'real' ? 'semi' : look, eyes);
     if (this.body) { this.root.remove(this.body); dispose(this.body); }
-    this.body = buildHuman(this.B, skin, hair || { style: 'long', color: '#2B1D16' }); this.root.add(this.body);
+    this.body = obj; this.root.add(this.body);
     this.controls.target.set(0, m.height * 0.0052, 0);
+  }
+  async loadGLB(blob, heightCm) {
+    const url = URL.createObjectURL(blob);
+    try {
+      const gltf = await new GLTFLoader().loadAsync(url);
+      const sc = gltf.scene;
+      const box = new THREE.Box3().setFromObject(sc), size = box.getSize(new THREE.Vector3());
+      const k = heightCm / size.y;
+      sc.scale.setScalar(k);
+      const b2 = new THREE.Box3().setFromObject(sc), c = b2.getCenter(new THREE.Vector3());
+      sc.position.set(-c.x, -b2.min.y, -c.z);
+      const g = new THREE.Group(); g.add(sc);
+      g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+      return g;
+    } finally { URL.revokeObjectURL(url); }
   }
   texture(url) {
     if (!url) return Promise.resolve(null);
@@ -383,9 +407,9 @@ export class Stage {
   }
   view(which) {
     const H = this.B ? this.B.m.height : 160, c = this.controls;
-    const presets = { full: [0, H * 0.0055, 4.8], top: [0, H * 0.0072, 1.8], skirt: [0, H * 0.0045, 2.4], back: [0, H * 0.0058, -4.2] };
+    const presets = { face: [0, (H - 13) * 0.01, 0.9], full: [0, H * 0.0055, 4.8], top: [0, H * 0.0072, 1.8], skirt: [0, H * 0.0045, 2.4], back: [0, H * 0.0058, -4.2] };
     const [x, ty, z] = presets[which] || presets.full;
-    c.target.set(0, ty, 0); this.camera.position.set(x + (which === 'back' ? 0 : 0.6), ty + 0.25, z);
+    c.target.set(0, ty, 0); this.camera.position.set(x + (which === 'back' ? 0 : which === 'face' ? 0.12 : 0.6), ty + (which === 'face' ? 0.02 : 0.25), z);
   }
   zoom(f) { const c = this.controls, d = this.camera.position.clone().sub(c.target).multiplyScalar(f); if (d.length() > c.minDistance && d.length() < c.maxDistance) this.camera.position.copy(c.target).add(d); }
   spin(on) { this.controls.autoRotate = on ?? !this.controls.autoRotate; return this.controls.autoRotate; }

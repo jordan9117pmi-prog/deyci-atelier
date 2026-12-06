@@ -38,6 +38,7 @@ export const db = {
   async exportAll() {
     const out = { app: 'deyci-atelier', version: 1, exported: new Date().toISOString() };
     for (const s of STORES) out[s] = await tx(s, 'readonly', st => st.getAll());
+    out.kv = (out.kv || []).filter(r => !(r.value instanceof Blob)); // her 3D avatar file stays on this device
     return out;
   },
   async importAll(data) {

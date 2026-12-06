@@ -36,6 +36,11 @@ export const ES = {
   'Cross front (6) looks like a measurement around the body. It should be the width across the chest, armhole to armhole (about 28–34 cm). The app is estimating it for now.': 'El ancho de pecho (6) parece medido alrededor del cuerpo. Debe ser el ancho del pecho de sisa a sisa (unos 28–34 cm). Por ahora la app lo calcula.',
   'Bust point length (15) looks short: it should reach from the side of the neck down to the bust point, usually a bit more than the armhole depth (8). The app is estimating it for now.': 'La altura de busto (15) parece corta: va del lado del cuello hasta la punta del busto, normalmente un poco más que la profundidad de sisa (8). Por ahora la app la calcula.',
   'Hair': 'Cabello', 'Long': 'Largo', 'Long wavy': 'Largo ondulado', 'Bob': 'Corto (bob)', 'Bun': 'Moño', 'No hair': 'Sin cabello',
+  'Avatar style': 'Estilo del avatar', 'Basic': 'Básico', 'Semi-realistic': 'Semi-realista', 'Realistic': 'Realista', 'Eye colour': 'Color de ojos',
+  'Your realistic 3D avatar': 'Tu avatar 3D realista', 'Made from your photo with MetaPerson Creator (your first avatar is free). It stays only on this device: it is never uploaded to the app or GitHub.': 'Se hace con tu foto en MetaPerson Creator (tu primer avatar es gratis). Se queda solo en este dispositivo: nunca se sube a la app ni a GitHub.',
+  'Open MetaPerson Creator and create an avatar from a selfie (front, good light, no sunglasses).': 'Abre MetaPerson Creator y crea un avatar con una selfie (de frente, buena luz, sin gafas de sol).',
+  'Adjust the body to your measurements and export as GLB.': 'Ajusta el cuerpo a tus medidas y expórtalo como GLB.', 'Upload the .glb file here.': 'Sube aquí el archivo .glb.',
+  'Upload .glb': 'Subir .glb', 'Replace .glb': 'Cambiar .glb', 'Remove': 'Quitar', 'Until you upload it, the semi-realistic avatar is shown.': 'Mientras no lo subas, se muestra el avatar semi-realista.', 'Avatar saved on this device': 'Avatar guardado en este dispositivo',
   // pattern pieces
   'Front skirt': 'Delantero de falda', 'Back skirt': 'Espalda de falda', 'Front bodice': 'Delantero del corpiño', 'Back bodice': 'Espalda del corpiño',
   'Front dress': 'Delantero del vestido', 'Back dress': 'Espalda del vestido', 'Waistband': 'Pretina', 'Pocket bag': 'Bolsa del bolsillo', 'Sleeve': 'Manga', 'Strap': 'Tirante',
