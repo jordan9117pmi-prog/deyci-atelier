@@ -239,8 +239,14 @@ routes.design = async (id) => {
       <div class="ctrl"><div class="lab">${t('Neckline')}</div>${seg('neckline', ['round', 'v', 'square'], d.neckline)}</div>
       <div class="ctrl"><div class="lab">${t('Sleeves')}</div>${seg('sleeves', ['straps', 'sleeveless', 'cap', 'short'], d.sleeves)}</div>` : ''}
       <div class="ctrl"><div class="lab">${t('Fabric')}</div>${fabPicker()}<div class="row" style="margin-top:8px"><span class="small muted">${t('Plain colour')}</span><input type="color" id="col" value="${d.color}"></div></div>
+      <div class="ctrl"><div class="lab">${t('Finish')}</div><div class="seg"><button data-fin="plain" class="${(d.finish || 'plain') === 'plain' ? 'on' : ''}">${t('Plain')}</button><button data-fin="suede" class="${d.finish === 'suede' ? 'on' : ''}">${t('Suede look')}</button></div>
+        <div class="seg" style="margin-top:6px"><button data-fringe class="${d.fringe && d.fringe.on ? 'on' : ''}">〰 ${t('Fringe')}</button></div>
+        ${d.fringe && d.fringe.on ? `<div class="lab" style="margin-top:6px">${t('Fringe length')}<b id="frv">${d.fringe.length} cm</b></div><input type="range" id="frl" min="8" max="50" step="1" value="${d.fringe.length}">` : ''}</div>
       <div class="ctrl"><div class="lab">${t('Layers')}</div><div class="small muted" style="margin-bottom:6px">${t('Show or hide what is under the design.')}</div>
         <div class="seg"><button class="on" disabled>✓ ${lab(d.type)}</button><button id="hideAv" class="${s.hideBody ? '' : 'on'}">${s.hideBody ? '○' : '◉'} ${t('Avatar')}</button>${['bra', 'panty'].map(k => `<button data-layer="${k}" class="${lay()[k] ? 'on' : ''}">${lay()[k] ? '◉' : '○'} ${t({ bra: 'Bra', panty: 'Briefs' }[k])}</button>`).join('')}</div></div>`;
+    $$('[data-fin]', el).forEach(b => b.onclick = () => { d.finish = b.dataset.fin; redraw(); sideEdit(el); });
+    $('[data-fringe]', el).onclick = () => { d.fringe = { length: 25, ...(d.fringe || {}), on: !(d.fringe && d.fringe.on) }; redraw(); sideEdit(el); };
+    $('#frl', el) && ($('#frl', el).oninput = e => { d.fringe.length = +e.target.value; $('#frv', el).textContent = d.fringe.length + ' cm'; redraw(); });
     $('#hideAv', el).onclick = () => { s.hideBody = !s.hideBody; s.setLayers(s.layers); sideEdit(el); };
     $$('[data-layer]', el).forEach(b => b.onclick = () => { const k = b.dataset.layer; d.layers = { ...lay(), [k]: !lay()[k] }; s.setLayers(d.layers); sideEdit(el); redraw(); });
     bindSegs(el, (k) => { if (k === 'waistline') sideEdit(el); if (k === 'type') { if (isDefaultName(d.name)) { d.name = t(d.type === 'dress' ? 'New dress' : 'New skirt'); $('#dname').textContent = d.name; } sideEdit(el); } });

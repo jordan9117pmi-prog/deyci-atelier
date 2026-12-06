@@ -253,9 +253,12 @@ export function buildGarment(spec, B, texture, opts = {}) {
   const surf = opts.surf || null;
   const P = makeProfile(spec, B, surf), { L, m } = B;
   const scale = spec.scale || 25;
-  const mainMat = new THREE.MeshStandardMaterial({ color: texture ? 0xffffff : spec.color, map: texture || null, roughness: 0.85, side: THREE.DoubleSide });
+  const suede = spec.finish === 'suede';
+  const mainMat = suede ? new THREE.MeshPhysicalMaterial({ color: texture ? 0xffffff : spec.color, map: texture || suedeTexture(), roughness: 1, sheen: 1, sheenRoughness: 0.75, sheenColor: new THREE.Color(spec.color).lerp(new THREE.Color('#ffffff'), 0.35), side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({ color: texture ? 0xffffff : spec.color, map: texture || null, roughness: 0.85, side: THREE.DoubleSide });
   const yTopGlobal = P.isDress ? L.neck - 1.2 : L.W + 3.2;
-  const yBot = P.hemY;
+  const fr = spec.fringe && spec.fringe.on ? Math.min(spec.fringe.length, Math.max(0, (yTopGlobal - P.hemY) - 12)) : 0;
+  const yBot = P.hemY + fr; // with fringe, the solid fabric ends where the strips begin
   const rows = Math.max(12, Math.ceil((yTopGlobal - yBot) / 1.1));
   const off = 0.45;
   const v2 = new THREE.Vector3();
@@ -363,11 +366,39 @@ export function buildGarment(spec, B, texture, opts = {}) {
       v.x += nx / nl * e; v.z += nz / nl * e; return v;
     }), bm));
   }
+  if (fr > 0) { // fringe: strips cut from the hem, hanging straight down
+    const Cb = P.skirtAt(yBot).C, n = Math.min(800, Math.round(Cb / 0.4)), pos = [], uv = [], nor = [];
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const v0 = new THREE.Vector3();
+    for (let i = 0; i < n; i++) {
+      const t = (i + rnd() * 0.6) / n * TAU, w = 0.3, len = fr * (0.9 + rnd() * 0.15), sway = (rnd() - 0.5) * 0.8;
+      pointAt(yBot + 0.6, t, v0, 0.05 + (i % 2) * 0.35 + rnd() * 0.15); // two rows, so it looks full
+      const tx = Math.cos(t), tz = -Math.sin(t), segs = 5;
+      for (let k = 0; k < segs; k++) {
+        const a = k / segs, b = (k + 1) / segs, ya = v0.y - len * a, yb = v0.y - len * b, xa = sway * a * a, xb = sway * b * b;
+        const q = [[-w, ya, xa], [w, ya, xa], [w, yb, xb], [-w, yb, xb]].map(([o, y, s]) => [v0.x + tx * (o + s), y, v0.z + tz * (o + s)]);
+        for (const j of [0, 1, 2, 0, 2, 3]) { pos.push(...q[j]); nor.push(Math.sin(t), 0, Math.cos(t)); uv.push(i / n * Cb / scale, q[j][1] / scale); }
+      }
+    }
+    const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); fg.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); fg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.add(new THREE.Mesh(fg, mainMat));
+  }
   if (beltOn && spec.belt.bow) g.add(bow(spec.belt.color, surf ? surf.point(P.waistY + 0.2, 0, off + 2.1, new THREE.Vector3()) : torsoPoint(B, P.waistY, 0, P.isDress, new THREE.Vector3()).add(new THREE.Vector3(0, 0, 2))));
   // the skirt's outer surface, so the arms can hang over it instead of through it
   if (surf) g.userData.clear = { top: P.seamY, hem: P.hemY, cz: (y) => P.skirtAt(y).hang.cz, r: (y, t) => { const s = P.skirtAt(y); return s.hang.r(y, t) + s.add + off + 0.35 + 2 * Math.abs(s.A); } };
   g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
+}
+
+// Soft mottled nap for suede (used when no fabric photo is chosen)
+let suedeTex = null;
+function suedeTexture() {
+  if (suedeTex) return suedeTex;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
+  x.fillStyle = '#d9d9d9'; x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) { const r = 2 + Math.random() * 10, v = 200 + Math.random() * 55 | 0; x.fillStyle = `rgba(${v},${v},${v},0.18)`; x.beginPath(); x.arc(Math.random() * 256, Math.random() * 256, r, 0, 7); x.fill(); }
+  suedeTex = new THREE.CanvasTexture(c); suedeTex.wrapS = suedeTex.wrapT = THREE.RepeatWrapping; suedeTex.colorSpace = THREE.SRGBColorSpace;
+  return suedeTex;
 }
 
 // A soft bow at the front of a belt: two loops and two tails

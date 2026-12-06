@@ -123,4 +123,5 @@ export const ES = {
   'Layers': 'Capas', 'Show or hide what is under the design.': 'Muestra u oculta lo que va debajo del diseño.', 'Bra': 'Brasier', 'Briefs': 'Panty',
   'Avatar': 'Avatar', 'A shift dress has no waist seam, so it hangs straight from the bust. Choose Natural waist or Empire to give it a skirt shape.': 'Un vestido recto (sin costura en la cintura) cae derecho desde el busto. Elige Cintura natural o Imperio para darle forma de falda.',
   'Bow': 'Moño',
+  'Finish': 'Acabado', 'Plain': 'Liso', 'Suede look': 'Tipo gamuza', 'Fringe': 'Flecos', 'Fringe length': 'Largo de flecos',
 };
