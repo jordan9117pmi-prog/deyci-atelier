@@ -37,11 +37,18 @@ const lab = k => t(LABEL[k] || k);
 // ---------- profile & stage ----------
 async function profile() {
   const p = await db.getKV('profile', null);
-  if (p) { p.m = withDerived(p.m); p.hair = p.hair || { style: 'long', color: '#2B1D16' }; p.look = p.look || 'semi'; p.eyes = p.eyes || '#5A3A22'; return p; }
-  return { m: defaultMeasures(), skin: '#C99A74', hair: { style: 'long', color: '#2B1D16' }, look: 'semi', eyes: '#5A3A22', photo: null, history: [], name: 'Deyci' };
+  if (p) { p.m = withDerived(p.m); p.hair = p.hair || { style: 'long', color: '#2B1D16' }; p.look = p.look || 'real'; p.eyes = p.eyes || '#5A3A22'; return p; }
+  return { m: defaultMeasures(), skin: '#C99A74', hair: { style: 'long', color: '#2B1D16' }, look: 'real', eyes: '#5A3A22', photo: null, history: [], name: 'Deyci' };
 }
 let stage = null;
-async function showBody(s, p, m = p.m, look = p.look) { const glb = look === 'real' ? await db.getKV('avatarGLB', null) : null; return s.setBody(m, p.skin, p.hair, look, p.eyes, glb); }
+// Her 3D avatar: one uploaded on this device wins; otherwise the one that ships with the app (avatar/deyci.glb)
+let builtinGLB;
+async function avatarGLB() {
+  const own = await db.getKV('avatarGLB', null); if (own) return own;
+  if (builtinGLB === undefined) builtinGLB = fetch('avatar/deyci.glb').then(r => r.ok ? r.blob() : null).catch(() => null);
+  return builtinGLB;
+}
+async function showBody(s, p, m = p.m, look = p.look) { const glb = look === 'real' ? await avatarGLB() : null; return s.setBody(m, p.skin, p.hair, look, p.eyes, glb); }
 function getStage() { if (!stage) stage = new Stage(); return stage; }
 function mountStage(container, label) {
   const s = getStage();
@@ -593,7 +600,7 @@ routes.me = async () => {
     onSelect: key => { mark(key); const c = $(`[data-mc="${key}"]`); if (c && window.innerWidth >= 900) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
   });
   s.measure.showAll = true;
-  const hasGLB = !!(await db.getKV('avatarGLB', null));
+  const hasGLB = !!(await avatarGLB());
   const meLook = () => (s.holo && hasGLB) ? 'real' : p.look; // the hologram uses her own avatar when she has one
   await showBody(s, p, p.m, meLook()); await s.setGarment(null);
   const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); clearTimeout(live.t); live.t = setTimeout(() => showBody(s, p, dm, meLook()), 250); return dm; };
@@ -617,7 +624,7 @@ routes.me = async () => {
       box.innerHTML = `<div class="alert ok small"><b>${t('Your realistic 3D avatar')}</b>${t('Made from your photo with MetaPerson Creator (your first avatar is free). It stays only on this device: it is never uploaded to the app or GitHub.')}
         <ol style="margin:6px 0 0;padding-left:18px"><li>${t('Open MetaPerson Creator and create an avatar from a selfie (front, good light, no sunglasses).')}</li><li>${t('Adjust the body to your measurements and export as GLB.')}</li><li>${t('Upload the .glb file here.')}</li></ol>
         <div class="row" style="margin-top:8px"><a class="btn sm ghost" href="https://avatarsdk.com/metaperson-creator/" target="_blank" rel="noopener">MetaPerson Creator ↗</a><label class="btn sm rose">⇧ ${has ? t('Replace .glb') : t('Upload .glb')}<input type="file" accept=".glb,model/gltf-binary" hidden id="glb"></label>${has ? `<button class="btn sm ghost" id="glbDel">${t('Remove')}</button>` : ''}</div>
-        ${has ? '' : `<div class="small muted" style="margin-top:6px">${t('Until you upload it, the semi-realistic avatar is shown.')}</div>`}</div>`;
+        ${has ? '' : `<div class="small muted" style="margin-top:6px">${t('Now showing the avatar that comes with the app. Upload a new .glb only to replace it on this device.')}</div>`}</div>`;
       $('#glb', box).onchange = async e => { const f = e.target.files[0]; if (!f) return; await db.setKV('avatarGLB', new Blob([await f.arrayBuffer()], { type: 'model/gltf-binary' })); await db.setKV('profile', p); toast(t('Avatar saved on this device')); lookBox(); live(); };
       $('#glbDel', box) && ($('#glbDel', box).onclick = async () => { await db.setKV('avatarGLB', null); lookBox(); live(); });
     } else box.innerHTML = '';
