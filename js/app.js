@@ -1,6 +1,7 @@
 import { db, uid, fileToDataURL } from './db.js';
 import { MEASURES, defaultMeasures, withDerived, newSpec, parseDescription, cleanSpec, lengthFor, LENGTHS, SKIRT_STYLES } from './garments.js';
 import { Stage } from './avatar.js';
+import { MeasureTool } from './measure.js';
 import { plan, MACHINE } from './workshop.js';
 import { previewSVG, tiledPages, fullSVG, cutLayout, layoutSVG } from './pattern.js';
 import { ai } from './ai.js';
@@ -56,7 +57,7 @@ function mountStage(container, label) {
   requestAnimationFrame(() => { s.resize(); s.view('full'); });
   return s;
 }
-function parkStage() { if (stage && stage.el.parentNode) { stage.spin(false); $('#stageHome').appendChild(stage.el); } }
+function parkStage() { if (stage) { if (stage.measure) { stage.measure.detach(); stage.measure = null; } if (stage.holo) stage.setHolo(false); } if (stage && stage.el.parentNode) { stage.spin(false); $('#stageHome').appendChild(stage.el); } }
 
 async function fabricUrl(spec) {
   if (!spec.fabricId) return null;
@@ -569,7 +570,9 @@ routes.me = async () => {
       <p class="small muted">${t('Measure in centimetres, over underwear, with the tape snug but not tight. Update once a month.')} ${t('Numbers follow the Points of Measure guide.')}</p>
       ${!p.m.crossFrontOk ? `<div class="alert warn small">${t('Cross front (6) looks like a measurement around the body. It should be the width across the chest, armhole to armhole (about 28–34 cm). The app is estimating it for now.')}</div>` : ''}
       ${!p.m.bustPointOk ? `<div class="alert warn small">${t('Bust point length (15) looks short: it should reach from the side of the neck down to the bust point, usually a bit more than the armhole depth (8). The app is estimating it for now.')}</div>` : ''}
-      <div class="meas">${MEASURES.map(([k, label, , tip, n]) => `<div><label class="f">${n ? n + ' · ' : ''}${t(label)}</label><input type="number" step="0.5" data-m="${k}" value="${p.m[k]}"><div class="tip">${t(tip)}</div></div>`).join('')}</div>
+      <div class="row" style="margin:6px 0 10px"><div class="seg" id="viewMode"><button data-vm="holo" class="on">◈ ${t('Hologram')}</button><button data-vm="skin">${t('Skin')}</button></div></div>
+      <p class="small muted">${t('Two ways to change a number: type it or use the arrows, or touch the red ribbon on the body and drag it. Sideways = wider or narrower; up and down = longer or shorter.')}</p>
+      <div class="meas">${MEASURES.map(([k, label, , tip, n]) => `<div class="mcell" data-mc="${k}"><label class="f">${n ? n + ' · ' : ''}${t(label)}</label><div class="stepper"><button type="button" data-step="-0.5" aria-label="−">▼</button><input type="number" step="0.5" inputmode="decimal" data-m="${k}" value="${p.m[k]}"><button type="button" data-step="0.5" aria-label="+">▲</button></div><div class="tip">${t(tip)}</div></div>`).join('')}</div>
       <label class="f">${t('Skin tone')}</label><div class="row">${['#F3D3BD', '#E8C4A8', '#E2B896', '#C99A74', '#A87652', '#7A5038'].map(c => `<button class="sw-skin" data-skin="${c}" style="width:34px;height:34px;border-radius:50%;border:2px solid ${p.skin === c ? 'var(--gold)' : 'transparent'};background:${c};cursor:pointer"></button>`).join('')}</div>
       <label class="f">${t('Avatar style')}</label><div class="seg">${['basic', 'semi', 'real'].map(k => `<button data-look="${k}" class="${p.look === k ? 'on' : ''}">${t({ basic: 'Basic', semi: 'Semi-realistic', real: 'Realistic' }[k])}</button>`).join('')}</div>
       <div id="lookBox"></div>
@@ -582,9 +585,27 @@ routes.me = async () => {
       ${p.history.length ? `<table class="small" style="width:100%;margin-top:8px;border-collapse:collapse"><tr class="muted"><td>${t('Date')}</td><td>${t('Bust')}</td><td>${t('Waist')}</td><td>${t('Hip')}</td></tr>${p.history.slice().reverse().map(h => `<tr><td>${new Date(h.date).toLocaleDateString()}</td><td>${h.m.bust}</td><td>${h.m.waist}</td><td>${h.m.hip}</td></tr>`).join('')}</table>` : `<div class="small muted">${t('Saved measurements will appear here month by month.')}</div>`}
     </div></div>`;
   const s = mountStage($('#stageSlot'), p.name);
+  s.setHolo(true);
+  const mark = key => { $$('.mcell').forEach(c => c.classList.toggle('sel', c.dataset.mc === key)); };
+  s.measure = new MeasureTool(s, {
+    label: t,
+    onChange: (key, v) => { const i = $(`[data-m="${key}"]`); if (i) { i.value = v; } mark(key); live(); },
+    onSelect: key => { mark(key); const c = $(`[data-mc="${key}"]`); if (c && window.innerWidth >= 900) c.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  });
+  s.measure.showAll = true;
   await showBody(s, p); await s.setGarment(null);
   const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); clearTimeout(live.t); live.t = setTimeout(() => showBody(s, p, dm), 250); return dm; };
-  $$('[data-m]').forEach(i => i.oninput = live);
+  $$('[data-m]').forEach(i => { i.oninput = live; i.onfocus = () => { s.measure?.select(i.dataset.m); mark(i.dataset.m); }; });
+  $$('.mcell').forEach(c => c.onmouseenter = () => s.measure?.select(c.dataset.mc));
+  $$('[data-step]').forEach(b => {
+    const inp = b.parentNode.querySelector('input');
+    const bump = () => { inp.value = Math.max(0, Math.round(((+inp.value || 0) + +b.dataset.step) * 2) / 2); s.measure?.select(inp.dataset.m); mark(inp.dataset.m); live(); };
+    let tmr, rep;
+    const stop = () => { clearTimeout(tmr); clearInterval(rep); };
+    b.onpointerdown = e => { e.preventDefault(); bump(); tmr = setTimeout(() => { rep = setInterval(bump, 90); }, 420); };
+    b.onpointerup = b.onpointerleave = b.onpointercancel = stop;
+  });
+  $$('[data-vm]').forEach(b => b.onclick = () => { $$('[data-vm]').forEach(x => x.classList.toggle('on', x === b)); s.setHolo(b.dataset.vm === 'holo'); });
   $$('[data-skin]').forEach(b => b.onclick = () => { p.skin = b.dataset.skin; $$('[data-skin]').forEach(x => x.style.borderColor = x === b ? 'var(--gold)' : 'transparent'); live(); });
   const lookBox = async () => {
     const box = $('#lookBox'); if (!box) return;

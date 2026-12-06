@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { buildHuman } from './body.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { holoMaterial } from './measure.js';
 
 const N = 72; // points around each ring
 const TAU = Math.PI * 2;
@@ -355,7 +356,8 @@ export class Stage {
     const rim = new THREE.DirectionalLight(0xffe3d6, 0.7); rim.position.set(-3, 2.5, -2); this.scene.add(rim);
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.53, 0.04, 96), new THREE.MeshStandardMaterial({ color: 0xf6ede4, roughness: 0.9 }));
     ped.position.y = -0.02; ped.receiveShadow = true; this.scene.add(ped);
-    const rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.515, 0.006, 12, 160), new THREE.MeshStandardMaterial({ color: 0xb8975a, metalness: 0.8, roughness: 0.3 }));
+    this.ped = ped;
+    const rimRing = this.rimRing = new THREE.Mesh(new THREE.TorusGeometry(0.515, 0.006, 12, 160), new THREE.MeshStandardMaterial({ color: 0xb8975a, metalness: 0.8, roughness: 0.3 }));
     rimRing.rotation.x = Math.PI / 2; rimRing.position.y = 0.0; this.scene.add(rimRing);
     this.root = new THREE.Group(); this.root.scale.setScalar(0.01); this.scene.add(this.root);
     this.texLoader = new THREE.TextureLoader();
@@ -377,7 +379,26 @@ export class Stage {
     if (!obj) obj = buildHuman(this.B, skin, hair || { style: 'long', color: '#2B1D16' }, look === 'real' ? 'semi' : look, eyes);
     if (this.body) { this.root.remove(this.body); dispose(this.body); }
     this.body = obj; this.root.add(this.body);
+    if (this.holo) this.applyHolo(true);
     this.controls.target.set(0, m.height * 0.0052, 0);
+    if (this.measure) this.measure.update(this.B);
+  }
+  // Blue hologram look for the measurements screen
+  setHolo(on) {
+    this.holo = !!on; this.el.classList.toggle('holo', this.holo);
+    this.ped.visible = !this.holo;
+    this.rimRing.material.color.set(this.holo ? '#38B6FF' : '#b8975a');
+    this.rimRing.material.emissive = new THREE.Color(this.holo ? '#1d6fa8' : '#000000');
+    this.applyHolo(this.holo);
+  }
+  applyHolo(on) {
+    if (!this.body) return;
+    const hm = on ? holoMaterial() : null;
+    this.body.traverse(o => {
+      if (!o.isMesh) return;
+      if (on) { if (!o.userData.mat) o.userData.mat = o.material; o.material = hm; o.castShadow = false; }
+      else if (o.userData.mat) { o.material = o.userData.mat; delete o.userData.mat; o.castShadow = true; }
+    });
   }
   async loadGLB(blob, heightCm) {
     const url = URL.createObjectURL(blob);
@@ -426,5 +447,5 @@ export class Stage {
 }
 
 function dispose(obj, keepTex) {
-  obj.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (!keepTex && o.material.map) o.material.map.dispose(); o.material.dispose(); } });
+  obj.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.userData.mat) { o.userData.mat.map?.dispose(); o.userData.mat.dispose(); } if (!keepTex && o.material.map) o.material.map.dispose(); o.material.dispose(); } });
 }

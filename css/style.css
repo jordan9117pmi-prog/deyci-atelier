@@ -124,6 +124,19 @@ dialog form{padding:20px}
 .kv dt{color:var(--muted)}
 .kv dd{margin:0}
 .meas{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+.stepper{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#fff}
+.stepper input{border:0!important;border-radius:0!important;text-align:center;min-width:0;flex:1;padding:8px 2px!important;font-weight:600;-moz-appearance:textfield}
+.stepper input::-webkit-outer-spin-button,.stepper input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.stepper button{flex:0 0 34px;border:0;background:var(--blush,#F3E3DD);color:var(--rose-d,#9C5B5B);font-size:.72rem;cursor:pointer;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.stepper button:active{background:var(--rose);color:#fff}
+.mcell{padding:6px;border-radius:12px;transition:background .2s}
+.mcell.sel{background:#FCE9EA;box-shadow:0 0 0 1.5px #E8323F inset}
+.stage-wrap.holo{background:radial-gradient(110% 80% at 50% 30%,#34405C 0%,#232B3F 55%,#181E2C 100%);border-color:#2E3850}
+.stage-wrap.holo .stage-hint{color:#9FB6D6}
+.stage-wrap.holo .stage-tools button{background:rgba(40,52,76,.85);border-color:#3D4B68;color:#CFE6FF}
+.stage-wrap.holo .stage-label{background:rgba(40,52,76,.8);color:#DDEEFF}
+.mtag{position:absolute;pointer-events:none;background:#E8323F;color:#fff;padding:5px 10px;border-radius:10px;font-size:.85rem;box-shadow:0 4px 14px rgba(0,0,0,.25);white-space:nowrap;z-index:3}
+.mtag span{display:block;font-size:.72rem;opacity:.9}
 .meas .tip{font-size:.72rem;color:var(--muted);margin-top:3px}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap}
 .thumbs img{width:64px;height:64px;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
