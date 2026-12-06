@@ -34,37 +34,42 @@ export function bodyModel(m) {
   const W = m.waistToFloor, BL = m.backLength, H = m.height;
   const neck = W + BL, armpit = neck - Math.max(12, m.armholeDepth - 2.5);
   const bust = m.bustPointOk ? neck - m.bustPointLength * 0.9 : W + BL * 0.47;
+  // vertical landmarks: crotch from seated crotch depth, fullest hip a little above it
+  const crotch = Math.min(0.5 * H, Math.max(0.43 * H, W - m.crotchDepth - 1));
+  const hipY = Math.max(crotch + 4, W - Math.min(m.hipDepth, m.crotchDepth - 4));
   const L = {
-    W, crotch: W - Math.max(m.crotchDepth + 2, m.hipDepth + 6, 20), hip: W - Math.min(m.hipDepth, Math.max(m.crotchDepth + 2, m.hipDepth + 6) - 5), underbust: W + (bust - W) * 0.62, bust,
+    W, crotch, hip: hipY, underbust: W + (bust - W) * 0.62, bust,
     armpit: Math.max(armpit, bust + 3), shoulder: W + BL * 0.9, neck, knee: W - m.waistToKnee, H
   };
   const ring = (y, C, k, bp = 0, ex = {}) => { const [a, b] = axesFromC(C, k); return { y, a, b, bp, ...ex }; };
   const keys = [
-    ring(L.crotch - 7, m.hip * 0.42, 0.9),
-    ring(L.crotch - 2, m.hip * 0.8, 0.78),
-    ring(L.crotch + 1, m.hip * 0.93, 0.74),
+    ring(L.crotch - 3, m.hip * 0.86, 0.8),
+    ring(L.crotch + 1, m.hip * 0.95, 0.75),
     ring(L.hip, m.hip, 0.72),
     ring((L.hip + W) / 2, (m.hip + m.waist) / 2 + 1.5, 0.73),
     ring(W, m.waist, 0.74),
-    ring(L.underbust, m.underbust, 0.7, 0.15),
+    ring(L.underbust, m.underbust, 0.7, 0.4),
     ring(L.bust, Math.max(m.underbust, m.bust - 6), 0.7, 1),
-    ring(L.armpit, m.bust * 0.93, 0.6, 0.25),
+    ring(L.armpit, m.bust * 0.93, 0.6, 0.4),
     { y: L.shoulder - 3, a: m.shoulder / 2 - 2.5, b: 8, bp: 0 },
     { y: L.shoulder, a: m.shoulder / 2 - 3.5, b: 6.2, bp: 0 },
     { y: L.neck - 1.5, a: m.neck / TAU * 1.35, b: m.neck / TAU * 1.05, bp: 0 },
     { y: L.neck + 7, a: m.neck / TAU * 0.98, b: m.neck / TAU * 0.98, bp: 0 }
   ];
   const torso = sampler(keys, ['a', 'b', 'bp']);
-  const bumpH = Math.max(1.2, (m.bust - m.underbust - 8) * 0.32 + 1.6);
-  const hipA = axesFromC(m.hip, 0.72)[0];
-  const sc = m.hip / 98;
+  const bumpH = Math.max(1.2, (m.bust - m.underbust - 8) * 0.3 + 1.5);
+  const tc = torso(L.crotch);
+  const rTop = tc.a * 0.52, xTop = tc.a - rTop;
+  const thigh = m.hip * 0.58 / TAU, sc = m.hip / 98;
+  const kneeY = L.knee;
   const legKeys = [
-    { y: L.crotch + 6, r: m.hip * 0.62 / TAU, x: hipA * 0.44 },
-    { y: L.crotch - 14, r: 52 * sc / TAU, x: hipA * 0.4 },
-    { y: L.knee + 4, r: 38 * Math.sqrt(sc) / TAU, x: 8.5 },
-    { y: L.knee - 12, r: 34 * Math.sqrt(sc) / TAU, x: 8 },
-    { y: 12, r: m.ankle / TAU, x: 7.5 },
-    { y: 7, r: (m.ankle + 2) / TAU, x: 7.5 }
+    { y: L.crotch + 8, r: rTop, x: xTop },
+    { y: L.crotch - 2, r: Math.max(thigh, rTop * 0.95), x: xTop + 0.5 },
+    { y: (L.crotch + kneeY) / 2, r: m.hip * 0.5 / TAU, x: xTop + 1.5 },
+    { y: kneeY + 3, r: 36 * Math.sqrt(sc) / TAU, x: Math.max(7.5, xTop + 1.5) },
+    { y: kneeY - 11, r: 33 * Math.sqrt(sc) / TAU, x: Math.max(7.5, xTop + 1.2) },
+    { y: 12, r: m.ankle / TAU, x: Math.max(7, xTop + 0.5) },
+    { y: 7, r: (m.ankle + 2) / TAU, x: Math.max(7, xTop + 0.5) }
   ];
   const leg = sampler(legKeys, ['r', 'x']);
   return { L, torso, leg, bumpH, apex: m.apex, m };

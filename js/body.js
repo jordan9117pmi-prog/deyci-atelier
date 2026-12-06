@@ -26,30 +26,31 @@ function ellip(px, py, pz, c, r) {
   return k0 * (k0 - 1) / k1;
 }
 function chain(points, radii) { const o = []; for (let i = 0; i < points.length - 1; i++) o.push(seg(points[i], points[i + 1], radii[i], radii[i + 1])); return o; }
-function chainD(px, py, pz, c) { let d = 1e9; for (const s of c) { const v = cone(px, py, pz, s); if (v < d) d = v; } return d; }
+function chainD(px, py, pz, c, k = 2.5) { let d = 1e9; for (const s of c) { const v = cone(px, py, pz, s); d = d > 1e8 ? v : smin(d, v, k); } return d; }
+const smax = (a, b, k) => -smin(-a, -b, k);
 
 export function bodySDF(B, hair) {
   const { L, m } = B;
   const sh = L.shoulder, neckY = L.neck;
   // torso rings cached per cm
-  const yT0 = L.crotch - 8, yT1 = neckY + 1;
+  const yT0 = L.crotch - 4, yT1 = neckY + 1;
   const rings = [];
   for (let y = Math.floor(yT0); y <= Math.ceil(yT1) + 1; y++) rings.push(B.torso(y));
   const ring = y => { const f = clamp(y - Math.floor(yT0), 0, rings.length - 1.001), i = Math.floor(f), t = f - i, a = rings[i], b = rings[i + 1]; return [a.a + (b.a - a.a) * t, a.b + (b.b - a.b) * t, a.bp + (b.bp - a.bp) * t]; };
   const sig2 = 2 * 5.5 * 5.5, ha = B.apex / 2;
   const torso = (x, y, z) => {
-    const [a, b, bp] = ring(y);
+    const [a, b] = ring(y), dy = y - B.L.bust, bp = Math.exp(-(dy * dy) / (dy < 0 ? 50 : 70));
     const rho = Math.sqrt(x * x + z * z) || 1e-6, sn = x / rho, cs = z / rho;
     let R = a * b / Math.sqrt(b * b * sn * sn + a * a * cs * cs);
     if (cs > 0 && bp > 0.01) { const xx = R * sn; R += B.bumpH * bp * Math.exp(-((Math.abs(xx) - ha) ** 2) / sig2) * cs * cs; }
     let d = rho - R;
-    d = Math.max(d, (L.crotch - 6) - y, y - yT1);
+    d = smax(d, (L.crotch - 1) - y, 4); d = Math.max(d, y - yT1);
     return d;
   };
   // legs
   const legs = [-1, 1].map(s => {
     const pts = [], rad = [];
-    for (let y = L.crotch + 2; y >= 8; y -= 4) { const l = B.leg(y); pts.push([s * l.x, y, 0]); rad.push(l.r); }
+    for (let y = L.crotch + 8; y >= 8; y -= 3) { const l = B.leg(y); pts.push([s * l.x, y, 0]); rad.push(l.r); }
     const l = B.leg(8); pts.push([s * l.x, 7.5, -0.5]); rad.push(m.ankle / TAU * 1.05);
     return chain(pts, rad);
   });
@@ -71,7 +72,7 @@ export function bodySDF(B, hair) {
   const jawC = [0, neckY + 10.8, 2.6], jawR = [5.6, 4.6, 6.2];
   const skin = (x, y, z) => {
     let d = torso(x, y, z);
-    if (y < L.crotch + 32) for (const c of legs) d = smin(d, chainD(x, y, z, c), 5);
+    if (y < L.crotch + 32) for (const c of legs) d = smin(d, chainD(x, y, z, c), 4);
     if (y < 10) for (const c of feet) d = smin(d, chainD(x, y, z, c), 2);
     if (y > L.crotch - 10 && Math.abs(x) > m.shoulder / 2 - 12) for (const a of arms) {
       if (Math.sign(x) !== Math.sign(a.x0)) continue;
@@ -98,7 +99,7 @@ function hairSDF(B, style, hc, hr, neckY, ring) {
   const bun = [0, hc[1] + 4.5, -hr[2] - 3.2];
   return (x, y, z) => {
     let d = ellip(x, y, z, hc, cap);
-    const faceD = Math.max(hc[2] + 1.5 - z, y - (hc[1] + 3.2)); // negative inside the face zone
+    const faceD = Math.max(hc[2] + 1.5 - z, y - (hc[1] + 4.5 - 0.035 * x * x - Math.max(0, 2.5 - Math.abs(x)) * 0.4)); // curved hairline, face stays open
     d = Math.max(d, -faceD);
     d = Math.max(d, (hc[1] - 6) - y - (z < hc[2] - 3 ? 6 : 0));
     if (style === 'long' || style === 'wavy') {
@@ -141,7 +142,7 @@ export function mesh(fn, box, step = 1.25) {
     const o = ci << 4;
     for (let n = 0; triTable[o + n] !== -1; n += 3) for (const q of [0, 1, 2]) { const e = triTable[o + n + q]; pos.push(vx[e * 3], vx[e * 3 + 1], vx[e * 3 + 2]); }
   }
-  const P = new Float32Array(pos), N = new Float32Array(P.length), h = 0.35;
+  const P = new Float32Array(pos), N = new Float32Array(P.length), h = 0.9;
   for (let v = 0; v < P.length; v += 3) {
     const x = P[v], y = P[v + 1], z = P[v + 2];
     let gx = fn(x + h, y, z) - fn(x - h, y, z), gy = fn(x, y + h, z) - fn(x, y - h, z), gz = fn(x, y, z + h) - fn(x, y, z - h);
