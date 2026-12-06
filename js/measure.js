@@ -2,6 +2,7 @@
 // Hover or tap a part of the body: a red ribbon appears around it. Drag it sideways to make the
 // measurement bigger or smaller, or up and down for heights and lengths. The number updates live.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const TAU = Math.PI * 2;
 const ellipseC = (a, b) => Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
@@ -46,34 +47,52 @@ function arm(m, B, s, f) {
   const sh = B.L.shoulder, total = m.armLength, ang = 0.21, x0 = s * (m.shoulder / 2 - 2.6), d = total * f;
   return [x0 + s * Math.sin(ang) * d, sh - 2.5 - Math.cos(ang) * d, -0.8];
 }
-export function ribbons(B, A = null) {
+export function ribbons(B, A = null, R = null) {
   const { L, m } = B, out = [];
-  const torsoRing = (key, label, y, C, extra = {}) => {
-    const r = B.torso(y), k = C / ellipseC(r.a, r.b) * 1.02;
-    out.push({ key, label, kind: 'C', c: [0, y, 0], a: r.a * k, b: r.b * k, C, ...extra });
-  };
-  torsoRing('bust', 'Bust', L.bust, m.bust, { zOff: 1.2 });
-  torsoRing('underbust', 'Underbust', L.underbust, m.underbust);
-  torsoRing('waist', 'Waist', L.W, m.waist, { vKey: 'backLength', vSign: -1 });
-  torsoRing('hip', 'Hip', L.hip, m.hip, { vKey: 'hipDepth', vSign: -1 });
-  const nr = m.neck / TAU * 1.06;
-  out.push({ key: 'neck', label: 'Neck', kind: 'C', c: [0, L.neck + 1, -0.2], a: nr, b: nr * 0.95, C: m.neck });
-  const bi = (A && A.bicep) || arm(m, B, 1, 0.22), wr = (A && A.wrist) || arm(m, B, 1, 0.97);
-  out.push({ key: 'upperArm', label: 'Bicep', kind: 'C', c: bi, a: m.upperArm / TAU * 1.08, b: m.upperArm / TAU * 1.08, C: m.upperArm, tilt: 0.21 });
-  out.push({ key: 'wrist', label: 'Wrist', kind: 'C', c: wr, a: m.wrist / TAU * 1.12, b: m.wrist / TAU * 1.12, C: m.wrist, tilt: 0.21, vKey: 'armLength', vSign: -1 });
-  const lk = B.leg(L.knee), la = B.leg(13);
-  out.push({ key: 'waistToKnee', label: 'Waist to knee', kind: 'H', c: (A && A.knee) || [lk.x, L.knee, 0], a: lk.r * 1.25, b: lk.r * 1.2, C: m.waistToKnee, vSign: -1 });
-  out.push({ key: 'ankle', label: 'Ankle', kind: 'C', c: (A && A.ankle) || [la.x, 13, 0], a: m.ankle / TAU * 1.12, b: m.ankle / TAU * 1.12, C: m.ankle, vKey: 'pantLength', vSign: -1 });
-  out.push({ key: 'height', label: 'Height', kind: 'H', c: [0, (A && A.top ? A.top : m.height) + 0.5, 0.5], a: 9, b: 9, C: m.height, vSign: 1, flat: true });
-  out.push({ key: 'shoulder', label: 'Cross shoulder', kind: 'W', c: [0, L.shoulder + 0.5, -1], half: m.shoulder / 2, C: m.shoulder });
+  if (R) { // tape lines taken from the real body shape
+    for (const r of R) {
+      if (!r.pts || r.pts.length < 3) continue;
+      const cx = r.pts.reduce((s, p) => s + p[0], 0) / r.pts.length, cz = r.pts.reduce((s, p) => s + p[1], 0) / r.pts.length;
+      out.push({ key: r.key, label: r.label, kind: 'C', c: [cx, r.y, cz], loop: r.pts.map(([x, z]) => [x - cx, z - cz]), C: r.C, vKey: r.vKey, vSign: -1 });
+    }
+  } else {
+    const torsoRing = (key, label, y, C, extra = {}) => {
+      const r = B.torso(y), k = C / ellipseC(r.a, r.b) * 1.02;
+      out.push({ key, label, kind: 'C', c: [0, y, 0], a: r.a * k, b: r.b * k, C, ...extra });
+    };
+    torsoRing('bust', 'Bust', L.bust, m.bust, { zOff: 1.2 });
+    torsoRing('waist', 'Waist', L.W, m.waist, { vKey: 'backLength', vSign: -1 });
+    torsoRing('hip', 'Hip', L.hip, m.hip, { vKey: 'hipDepth', vSign: -1 });
+    const th = B.leg(L.crotch - 4), cy = L.knee - (L.knee - 12) * 0.3, ca = B.leg(cy);
+    out.push({ key: 'thigh', label: 'Thigh', kind: 'C', c: [th.x, L.crotch - 4, 0], a: m.thigh / TAU * 1.05, b: m.thigh / TAU * 1.05, C: m.thigh });
+    out.push({ key: 'calf', label: 'Calf', kind: 'C', c: [ca.x, cy, 0], a: m.calf / TAU * 1.08, b: m.calf / TAU * 1.08, C: m.calf });
+  }
+  const top = (A && A.top) || m.height;
+  out.push({ key: 'height', label: 'Height', kind: 'H', datum: true, c: [0, top, 0], top, C: m.height, vSign: 1 });
   return out;
 }
 
-function ribbonGeometry(r, thick) {
-  if (r.kind === 'W') {
-    const g = new THREE.CylinderGeometry(thick, thick, r.half * 2, 10); g.rotateZ(Math.PI / 2); return g;
+function datumGeometry(r, thick) { // a level line over the head and an arrow down to the floor
+  const parts = [];
+  const bar = new THREE.CylinderGeometry(thick, thick, 56, 10); bar.rotateZ(Math.PI / 2); bar.translate(0, r.top, 0); parts.push(bar);
+  if (thick < 1) {
+    const x = -30;
+    const v = new THREE.CylinderGeometry(0.22, 0.22, r.top - 4, 8); v.translate(x, r.top / 2, 0); parts.push(v);
+    const up = new THREE.ConeGeometry(1.4, 4, 16); up.translate(x, r.top - 2, 0); parts.push(up);
+    const dn = new THREE.ConeGeometry(1.4, 4, 16); dn.rotateZ(Math.PI); dn.translate(x, 2, 0); parts.push(dn);
+    const fl = new THREE.CylinderGeometry(0.22, 0.22, 12, 8); fl.rotateZ(Math.PI / 2); fl.translate(x, 0.2, 0); parts.push(fl);
   }
+  return mergeGeometries(parts.map(p => p.toNonIndexed()));
+}
+function ribbonGeometry(r, thick) {
+  if (r.datum) return datumGeometry(r, thick);
   const pts = [];
+  if (r.loop) {
+    for (const [x, z] of r.loop) { const d = Math.hypot(x, z) || 1, o = 0.35; pts.push(new THREE.Vector3(x + x / d * o, 0, z + z / d * o)); }
+    // the hull has few points on flat stretches: resample so the tube stays round
+    const c = new THREE.CatmullRomCurve3(pts, true, 'centripetal');
+    return new THREE.TubeGeometry(c, 160, thick, 8, true);
+  }
   for (let i = 0; i < 72; i++) { const t = i / 72 * TAU; pts.push(new THREE.Vector3(Math.sin(t) * r.a, 0, Math.cos(t) * r.b + (r.zOff && Math.cos(t) > 0 ? r.zOff * Math.cos(t) ** 4 : 0))); }
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 96, thick, 8, true);
 }
@@ -113,9 +132,9 @@ export class MeasureTool {
     this.pending = false; this.clear();
     const red = new THREE.MeshBasicMaterial({ color: '#E8323F', transparent: true, opacity: 0.95, depthTest: false });
     const ghost = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
-    for (const r of ribbons(B, this.s.anchors)) {
-      const vis = new THREE.Mesh(ribbonGeometry(r, 0.45), red.clone()), hit = new THREE.Mesh(ribbonGeometry(r, 2.4), ghost);
-      for (const o of [vis, hit]) { o.position.set(...r.c); if (r.tilt) o.rotation.z = r.tilt; }
+    for (const r of ribbons(B, this.s.anchors, this.s.rings)) {
+      const vis = new THREE.Mesh(ribbonGeometry(r, 0.45), red.clone()), hit = new THREE.Mesh(ribbonGeometry(r, 2.6), ghost);
+      for (const o of [vis, hit]) { if (!r.datum) o.position.set(...r.c); if (r.tilt) o.rotation.z = r.tilt; }
       vis.renderOrder = 10; hit.userData.r = r;
       this.group.add(vis, hit); this.items.push({ r, vis, hit });
     }
@@ -181,7 +200,7 @@ export class MeasureTool {
       if (d.r.kind === 'H') {
         d.value = snap(Math.max(5, d.v0 + dyc * (d.r.vSign || 1)));
         this.onChange(d.key, d.value);
-        const it = this.item(d.key); if (it) it.vis.position.y = d.r.c[1] + dyc;
+        const it = this.item(d.key); if (it) { if (d.r.datum) it.vis.scale.y = (d.r.top + dyc) / d.r.top; else it.vis.position.y = d.r.c[1] + dyc; }
       } else {
         d.vValue = snap(Math.max(5, d.vV0 + dyc * (d.r.vSign || 1)));
         this.onChange(d.vKey, d.vValue);

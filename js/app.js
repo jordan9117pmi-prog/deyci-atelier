@@ -601,7 +601,7 @@ routes.me = async () => {
   });
   s.measure.showAll = true;
   const hasGLB = !!(await avatarGLB());
-  const meLook = () => (s.holo && hasGLB) ? 'real' : p.look; // the hologram uses her own avatar when she has one
+  const meLook = () => s.holo ? 'basic' : p.look; // the hologram is the lifelike body shaped to her numbers
   await showBody(s, p, p.m, meLook()); await s.setGarment(null);
   const live = () => { const m = { ...p.m }; $$('[data-m]').forEach(i => m[i.dataset.m] = +i.value || m[i.dataset.m]); const dm = withDerived(m); clearTimeout(live.t); live.t = setTimeout(() => showBody(s, p, dm, meLook()), 250); return dm; };
   $$('[data-m]').forEach(i => { i.oninput = live; i.onfocus = () => { s.measure?.select(i.dataset.m); mark(i.dataset.m); }; });

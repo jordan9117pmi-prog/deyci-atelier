@@ -25,7 +25,9 @@ export const MEASURES = [
   ['hipDepth', 'Hip depth', 20, 'From the waist straight down to the fullest hip.', 20],
   ['crotchDepth', 'Crotch depth', 26, 'Seated: from the waist straight down to the chair.', 21],
   ['height', 'Height', 160, 'Barefoot, against a wall.', 0],
-  ['underbust', 'Underbust', 76, 'Around the ribcage just under the bust.', 0]
+  ['underbust', 'Underbust', 76, 'Around the ribcage just under the bust.', 0],
+  ['thigh', 'Thigh', 56, 'Around the fullest part of one upper leg.', 0],
+  ['calf', 'Calf', 35, 'Around the fullest part of one lower leg.', 0]
 ];
 
 export function defaultMeasures() {
@@ -36,6 +38,8 @@ export function defaultMeasures() {
 export function withDerived(raw) {
   const m = {};
   for (const [k, , d] of MEASURES) m[k] = +raw?.[k] > 0 ? +raw[k] : d;
+  if (!(+raw?.thigh > 0)) m.thigh = Math.round(m.hip * 0.57 * 2) / 2; // estimates until she measures them
+  if (!(+raw?.calf > 0)) m.calf = Math.round(m.hip * 0.37 * 2) / 2;
   m.waistToFloor = m.pantLength + Math.max(5, m.height * 0.045);
   // sanity: a cross front measured all the way around, or a bust point above the armpit, falls back to an estimate
   m.crossFrontOk = m.crossFront > 15 && m.crossFront < m.bust * 0.55;

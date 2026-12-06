@@ -6,6 +6,7 @@ import { buildHuman } from './body.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { holoMaterial } from './measure.js';
 import { loadAvatarGLB, buildAvatarFromGLB } from './glbavatar.js';
+import { loadBase, shapeBody } from './humanbody.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
@@ -377,7 +378,17 @@ export class Stage {
     this.B = bodyModel(m);
     const token = (this._tok = (this._tok || 0) + 1);
     let obj;
-    this.anchors = null;
+    this.anchors = null; this.rings = null;
+    if (look === 'basic') { // lifelike body from the CC0 MakeHuman mesh, shaped to her numbers
+      try {
+        const bs = await loadBase(); if (token !== this._tok) return;
+        const r = shapeBody(bs, this.B);
+        const c = new THREE.Color(skin);
+        const mat = new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.6, sheen: 0.25, sheenRoughness: 0.8, sheenColor: c.clone().lerp(new THREE.Color('#ffd9c7'), 0.5) });
+        const mesh = new THREE.Mesh(r.geometry, mat); mesh.castShadow = mesh.receiveShadow = true;
+        obj = new THREE.Group(); obj.add(mesh); this.rings = r.rings; this.anchors = { top: r.top };
+      } catch (e) { console.warn(e); obj = null; }
+    }
     if (look === 'real' && glb) {
       try { const c = await loadAvatarGLB(glb); if (token !== this._tok) return; const r = buildAvatarFromGLB(c, this.B); obj = r.group; obj.userData.keep = true; this.anchors = r.anchors; } catch (e) { console.warn(e); obj = null; }
       if (token !== this._tok) return;
